@@ -5085,6 +5085,8 @@ dependencies = [
  "vt520-core",
  "vt520-keyboard",
  "vt520-setup",
+ "windows-sys 0.61.2",
+ "winit",
  "winresource",
 ]
 

@@ -36,9 +36,22 @@ fn ctrl_char(k: EK) -> Option<char> {
     })
 }
 
+/// A function key press on the PC keyboard. A VT has twenty function keys and a PC only twelve, so
+/// Alt+F3 to Alt+F10 are F13 to F20 (the Alt is used up); Ctrl+Shift on F1 to F10 is the "extend"
+/// modifier, which reaches F11 to F20 as well. Alt on any other function key is a modifier.
+pub fn function_event(n: u8, shift: bool, ctrl: bool, alt: bool) -> KeyEvent {
+    if alt && (3..=10).contains(&n) {
+        return KeyEvent::new(Key::F(n + 10), Mods { shift, ctrl, alt: false, extend: false });
+    }
+    if ctrl && shift {
+        return KeyEvent::new(Key::F(n), Mods { shift: false, ctrl: false, alt, extend: true });
+    }
+    KeyEvent::new(Key::F(n), Mods { shift, ctrl, alt, extend: false })
+}
+
 /// Map a key press. Returns `None` for keys that are handled as text or are not terminal keys.
 pub fn key_event(key: EK, m: Modifiers) -> Option<KeyEvent> {
-    let mut mods = Mods { shift: m.shift, ctrl: m.ctrl, alt: m.alt, extend: false };
+    let mods = Mods { shift: m.shift, ctrl: m.ctrl, alt: m.alt, extend: false };
     let named = match key {
         EK::Enter => Key::Enter,
         EK::Tab => Key::Tab,
@@ -56,12 +69,7 @@ pub fn key_event(key: EK, m: Modifiers) -> Option<KeyEvent> {
         EK::ArrowRight => Key::Right,
         k => {
             if let Some(n) = function_number(k) {
-                if m.ctrl && m.shift {
-                    mods.extend = true;
-                    mods.ctrl = false;
-                    mods.shift = false;
-                }
-                Key::F(n)
+                return Some(function_event(n, m.shift, m.ctrl, m.alt));
             } else if m.ctrl && !m.alt {
                 Key::Char(ctrl_char(k)?)
             } else {
@@ -126,10 +134,54 @@ mod tests {
     }
 
     #[test]
+    fn every_ctrl_letter_reaches_the_host_as_its_control_code() {
+        use vt520_core::Terminal;
+        use vt520_keyboard::{Keyboard, Output};
+        let letters = [
+            EK::A, EK::B, EK::C, EK::D, EK::E, EK::F, EK::G, EK::H, EK::I, EK::J, EK::K, EK::L, EK::M,
+            EK::N, EK::O, EK::P, EK::Q, EK::R, EK::S, EK::T, EK::U, EK::V, EK::W, EK::X, EK::Y, EK::Z,
+        ];
+        let term = Terminal::new();
+        let mut kb = Keyboard::default();
+        for (i, k) in letters.into_iter().enumerate() {
+            // Windows gives the key event and, for most letters, the control character as text too.
+            let events = [
+                egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL },
+                egui::Event::Text(char::from(i as u8 + 1).to_string()),
+            ];
+            let evs = frame_events(&events);
+            if matches!(k, EK::C | EK::X | EK::V) {
+                continue; // egui reports these as Copy, Cut and Paste
+            }
+            assert_eq!(evs.len(), 1, "Ctrl+{k:?}");
+            assert_eq!(kb.translate(&evs[0], &term), Output::Send(vec![i as u8 + 1]), "Ctrl+{k:?}");
+        }
+    }
+
+    #[test]
     fn ctrl_shift_on_a_function_key_is_extend() {
         let e = key_event(EK::F1, Modifiers::CTRL | Modifiers::SHIFT).unwrap();
         assert_eq!(e.key, Key::F(1));
         assert!(e.mods.extend && !e.mods.ctrl && !e.mods.shift);
+    }
+
+    #[test]
+    fn alt_f3_to_f10_are_f13_to_f20() {
+        for n in 3..=10u8 {
+            let k = [EK::F3, EK::F4, EK::F5, EK::F6, EK::F7, EK::F8, EK::F9, EK::F10][usize::from(n - 3)];
+            let e = key_event(k, Modifiers::ALT).unwrap();
+            assert_eq!(e.key, Key::F(n + 10), "Alt+F{n}");
+            assert!(!e.mods.alt && !e.mods.shift && !e.mods.ctrl && !e.mods.extend);
+        }
+        // Alt+F1, Alt+F2, Alt+F11 and Alt+F12 stay modified function keys.
+        for (k, n) in [(EK::F1, 1), (EK::F2, 2), (EK::F11, 11), (EK::F12, 12)] {
+            let e = key_event(k, Modifiers::ALT).unwrap();
+            assert_eq!(e.key, Key::F(n));
+            assert!(e.mods.alt);
+        }
+        // Shift survives, so Shift+Alt+F3 is Shift+F13.
+        let e = key_event(EK::F3, Modifiers::ALT | Modifiers::SHIFT).unwrap();
+        assert_eq!((e.key, e.mods.shift), (Key::F(13), true));
     }
 
     #[test]

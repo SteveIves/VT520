@@ -48,7 +48,8 @@ pub enum Key {
     PrintScreen,
     ScrollLock,
     Pause,
-    NumLock,
+    /// PF1..=PF4. The app gives these to the top row of the numeric keypad (Num Lock, /, *, -).
+    Pf(u8),
     Keypad(Pad),
 }
 
@@ -203,15 +204,25 @@ pub enum KeyboardCharset {
 pub struct Keyboard {
     pub style: Style,
     pub charset: KeyboardCharset,
-    /// Num Lock state (IBM PC style numeric keypad).
+    /// Num Lock state (IBM PC style numeric keypad). The app keeps the real Num Lock on, so the
+    /// keypad is always in numeric mode and the key itself is PF1.
     pub num_lock: bool,
     /// Caps Lock state, for the indicator only (the OS applies it to the text).
     pub caps_lock: bool,
+    /// The Escape key sends what the VT DO key (F16) sends, as the PC keyboard has no DO key. Escape
+    /// is still reachable as Ctrl+[. Turn this off to make Escape send ESC.
+    pub escape_is_do: bool,
 }
 
 impl Default for Keyboard {
     fn default() -> Self {
-        Keyboard { style: Style::IbmPc, charset: KeyboardCharset::Latin1, num_lock: false, caps_lock: false }
+        Keyboard {
+            style: Style::IbmPc,
+            charset: KeyboardCharset::Latin1,
+            num_lock: true,
+            caps_lock: false,
+            escape_is_do: true,
+        }
     }
 }
 
@@ -270,7 +281,10 @@ impl Keyboard {
             Key::Backspace => 15,
             Key::Tab => 16,
             Key::Enter => 43,
-            Key::NumLock => 90,
+            Key::Pf(1) => 90,
+            Key::Pf(2) => 95,
+            Key::Pf(3) => 100,
+            Key::Pf(4) => 105,
             Key::Keypad(p) => match p {
                 Pad::Divide => 95,
                 Pad::Multiply => 100,
@@ -298,17 +312,19 @@ impl Keyboard {
     pub fn translate(&mut self, ev: &KeyEvent, term: &Terminal) -> Output {
         let m = term.keyboard_modes();
 
-        // State keys.
-        match ev.key {
-            Key::NumLock if self.style == Style::IbmPc => {
-                self.num_lock = !self.num_lock;
-                return Output::None;
-            }
-            _ => {}
-        }
+        // Escape stands in for the DO key (F16). A reprogrammed Escape key (DECPFK) is looked up by
+        // its own station; a reprogrammed DO (DECUDK F16) is what the stand-in sends.
+        let physical = ev.key;
+        let as_do;
+        let ev = if self.escape_is_do && ev.key == Key::Escape {
+            as_do = KeyEvent { key: Key::F(16), mods: ev.mods, text: None };
+            &as_do
+        } else {
+            ev
+        };
 
         // Keys the host has reprogrammed (DECPFK, DECUDK) take priority over everything else.
-        if let Some(out) = self.programmed(ev, term) {
+        if let Some(out) = self.programmed(ev, physical, term) {
             return if m.locked && !matches!(out, Output::Local(_)) { Output::None } else { out };
         }
 
@@ -326,7 +342,16 @@ impl Keyboard {
     }
 
     /// DECUDK and DECPFK definitions for this key press.
-    fn programmed(&self, ev: &KeyEvent, term: &Terminal) -> Option<Output> {
+    /// `physical` is the key actually pressed, which names the DECPFK station (`ev` may be a stand-in,
+    /// as for Escape standing in for DO). A definition of the pressed key itself beats one of the key
+    /// it stands in for.
+    fn programmed(&self, ev: &KeyEvent, physical: Key, term: &Terminal) -> Option<Output> {
+        let standing_in = physical != ev.key;
+        if standing_in {
+            if let Some(out) = Self::decpfk(physical, ev.mods, term) {
+                return Some(out);
+            }
+        }
         let mods = ev.mods;
         if let Key::F(n) = ev.key {
             if let Some(kyn) = TILDE_NUMBERS.get(usize::from(n).wrapping_sub(1)) {
@@ -341,7 +366,15 @@ impl Keyboard {
                 }
             }
         }
-        let station = Self::station(ev.key)?;
+        if standing_in {
+            return None;
+        }
+        Self::decpfk(physical, mods, term)
+    }
+
+    /// The DECPFK definition of a key with these modifiers.
+    fn decpfk(key: Key, mods: Mods, term: &Terminal) -> Option<Output> {
+        let station = Self::station(key)?;
         match term.programmed_key(station, mods.number())? {
             KeyAction::Inoperative => Some(Output::None),
             KeyAction::Local(n) => Some(LocalFunction::from_number(*n).map_or(Output::None, Output::Local)),
@@ -410,19 +443,16 @@ impl Keyboard {
             }),
             Key::Backspace => Some(vec![if m.backarrow_sends_bs { 0x08 } else { 0x7F }]),
             Key::Escape => Some(vec![0x1B]),
-            Key::Delete => Some(match (self.style, mods.ctrl) {
-                (_, true) => vec![0x18],
-                (Style::IbmPc, _) => vec![0x7F],
-                (Style::Vt, _) => Self::editing(m, 3, mods),
-            }),
+            // The six editing keys are the VT ones in both styles: Find, Insert Here, Remove, Select,
+            // Prev Screen, Next Screen. (Table 8-3 has the IBM PC style send DEL and CSI H for Delete
+            // and Home; the project deliberately does not.) Ctrl+Delete is still CAN.
+            Key::Delete if mods.ctrl => Some(vec![0x18]),
+            Key::Delete => Some(Self::editing(m, 3, mods)),
             Key::Insert => Some(Self::editing(m, 2, mods)),
             Key::End => Some(Self::editing(m, 4, mods)),
             Key::PageUp => Some(Self::editing(m, 5, mods)),
             Key::PageDown => Some(Self::editing(m, 6, mods)),
-            Key::Home => Some(match self.style {
-                Style::Vt => Self::editing(m, 1, mods),
-                Style::IbmPc => Self::cursor_key(m, b'H', mods, false),
-            }),
+            Key::Home => Some(Self::editing(m, 1, mods)),
             Key::Up => Some(Self::cursor_key(m, b'A', mods, true)),
             Key::Down => Some(Self::cursor_key(m, b'B', mods, true)),
             Key::Right => Some(Self::cursor_key(m, b'C', mods, true)),
@@ -437,7 +467,12 @@ impl Keyboard {
                 };
                 self.function_key(m, n, mods)
             }
-            Key::NumLock => Some(Self::ss3(m, b'P')), // PF1, VT style only (IBM PC style toggled earlier)
+            Key::Pf(n @ 1..=4) => {
+                // PF1-PF4 send the same in every mode (VT52 mode drops the SS3 for a bare ESC).
+                let fin = b'P' + n - 1;
+                Some(if m.vt52 { vec![0x1B, fin] } else { Self::ss3(m, fin) })
+            }
+            Key::Pf(_) => None,
             Key::Keypad(p) => self.keypad(m, p, ev),
         }
     }
@@ -616,9 +651,12 @@ mod tests {
         assert_eq!(bytes(send(&mut kb, &t, Key::F(10), EXTEND)), b"\x1b[34~", "Caps Lock/F10 is F20");
         // Table 8-3.
         assert_eq!(bytes(send(&mut kb, &t, Key::Insert, NONE)), b"\x1b[2~");
-        assert_eq!(bytes(send(&mut kb, &t, Key::Delete, NONE)), b"\x7f", "IBM PC style Delete sends DEL");
-        assert_eq!(bytes(send(&mut kb, &t, Key::Home, NONE)), b"\x1b[H");
-        assert_eq!(bytes(send(&mut kb, &t, Key::PageDown, NONE)), b"\x1b[6~");
+        // The editing keys are the VT ones in both styles, not Table 8-3's DEL and CSI H.
+        assert_eq!(bytes(send(&mut kb, &t, Key::Home, NONE)), b"\x1b[1~", "Find");
+        assert_eq!(bytes(send(&mut kb, &t, Key::Delete, NONE)), b"\x1b[3~", "Remove");
+        assert_eq!(bytes(send(&mut kb, &t, Key::End, NONE)), b"\x1b[4~", "Select");
+        assert_eq!(bytes(send(&mut kb, &t, Key::PageUp, NONE)), b"\x1b[5~", "Prev Screen");
+        assert_eq!(bytes(send(&mut kb, &t, Key::PageDown, NONE)), b"\x1b[6~", "Next Screen");
         let mut vt = Keyboard::new(Style::Vt);
         assert_eq!(bytes(send(&mut vt, &t, Key::Delete, NONE)), b"\x1b[3~");
         assert_eq!(bytes(send(&mut vt, &t, Key::Home, NONE)), b"\x1b[1~");
@@ -708,16 +746,15 @@ mod tests {
         // VT style numeric mode: numerals, PF keys still SS3.
         assert_eq!(bytes(send(&mut vt, &t_num, Key::Keypad(Pad::Digit(7)), NONE)), b"7");
         assert_eq!(bytes(send(&mut vt, &t_num, Key::Keypad(Pad::Divide), NONE)), b"\x1bOQ");
-        assert_eq!(bytes(send(&mut vt, &t_num, Key::NumLock, NONE)), b"\x1bOP", "PF1");
+        assert_eq!(bytes(send(&mut vt, &t_num, Key::Pf(1), NONE)), b"\x1bOP", "PF1");
         // IBM PC style, numeric mode (Table 8-5): Num Lock off gives the editing keys.
-        let mut pc = Keyboard::default();
+        let mut pc = Keyboard { num_lock: false, ..Keyboard::default() };
         assert_eq!(bytes(send(&mut pc, &t_num, Key::Keypad(Pad::Digit(8)), NONE)), b"\x1b[A");
         assert_eq!(bytes(send(&mut pc, &t_num, Key::Keypad(Pad::Digit(9)), NONE)), b"\x1b[5~");
         assert_eq!(bytes(send(&mut pc, &t_num, Key::Keypad(Pad::Digit(7)), NONE)), b"\x1b[H");
         assert_eq!(bytes(send(&mut pc, &t_num, Key::Keypad(Pad::Decimal), NONE)), b"\x7f");
         assert_eq!(bytes(send(&mut pc, &t_num, Key::Keypad(Pad::Digit(8)), SHIFT)), b"8", "Shift gives numerals");
-        assert_eq!(send(&mut pc, &t_num, Key::NumLock, NONE), Output::None);
-        assert!(pc.num_lock);
+        pc.num_lock = true;
         assert_eq!(bytes(send(&mut pc, &t_num, Key::Keypad(Pad::Digit(8)), NONE)), b"8");
         assert_eq!(bytes(send(&mut pc, &t_num, Key::Keypad(Pad::Digit(8)), SHIFT)), b"\x1b[A");
         // IBM PC style, application mode: VT sequences.
@@ -726,6 +763,47 @@ mod tests {
         let mut t52 = Terminal::new();
         t52.feed(b"\x1b[?2l\x1b=");
         assert_eq!(bytes(send(&mut pc, &t52, Key::Keypad(Pad::Digit(0)), NONE)), b"\x1b?p");
+    }
+
+    #[test]
+    fn escape_is_the_do_key_unless_told_otherwise() {
+        let mut kb = Keyboard::default();
+        let mut t = Terminal::new();
+        assert_eq!(bytes(send(&mut kb, &t, Key::Escape, NONE)), b"\x1b[29~", "DO is F16");
+        assert_eq!(bytes(send(&mut kb, &t, Key::Escape, SHIFT)), b"\x1b[29;2~");
+        assert_eq!(bytes(kb.translate(&KeyEvent::new(Key::Char('['), CTRL), &t)), b"\x1b", "Ctrl+[ is still ESC");
+        // A DECUDK definition of F16 (key 29) is what DO sends.
+        t.feed(b"\x1bP1;1;1|29/6F6B\x1b\\");
+        assert_eq!(bytes(send(&mut kb, &t, Key::Escape, NONE)), b"ok");
+        // A DECPFK definition of the Escape key's own station (110) wins over that.
+        t.feed(b"\x1bP\"x110/1/100/5A/0\x1b\\");
+        assert_eq!(bytes(send(&mut kb, &t, Key::Escape, NONE)), b"Z");
+        kb.escape_is_do = false;
+        let t = Terminal::new();
+        assert_eq!(bytes(send(&mut kb, &t, Key::Escape, NONE)), b"\x1b");
+    }
+
+    #[test]
+    fn pf_keys_send_the_same_in_every_mode_and_can_be_programmed() {
+        let mut t = Terminal::new();
+        for style in [Style::Vt, Style::IbmPc] {
+            let mut kb = Keyboard::new(style);
+            for (n, fin) in [(1u8, b'P'), (2, b'Q'), (3, b'R'), (4, b'S')] {
+                assert_eq!(bytes(send(&mut kb, &t, Key::Pf(n), NONE)), vec![0x1B, b'O', fin], "{style:?} PF{n}");
+            }
+        }
+        let mut kb = Keyboard::default();
+        t.feed(b"\x1b=");
+        assert_eq!(bytes(send(&mut kb, &t, Key::Pf(2), SHIFT)), b"\x1bOQ", "modifiers do not change PF keys");
+        t.feed(b"\x1b G");
+        assert_eq!(bytes(send(&mut kb, &t, Key::Pf(4), NONE)), b"\x8fS", "S8C1T");
+        let mut t52 = Terminal::new();
+        t52.feed(b"\x1b[?2l");
+        assert_eq!(bytes(send(&mut kb, &t52, Key::Pf(1), NONE)), b"\x1bP", "VT52 mode");
+        // Stations 90, 95, 100 and 105, so DECPFK can reprogram them.
+        let mut t = Terminal::new();
+        t.feed(b"\x1bP\"x100/1/100/4142/0\x1b\\");
+        assert_eq!(bytes(send(&mut kb, &t, Key::Pf(3), NONE)), b"AB");
     }
 
     #[test]

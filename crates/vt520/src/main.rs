@@ -6,6 +6,7 @@ mod app;
 mod dialog;
 mod font;
 mod input;
+mod keytap;
 mod layout;
 mod prefs;
 mod profiles;
@@ -20,6 +21,7 @@ mod state;
 mod tabs;
 mod telnet;
 mod transport;
+mod winkeys;
 mod wsl;
 
 /// The version shown to the user: major and minor from the workspace `Cargo.toml`, and the build
@@ -111,8 +113,23 @@ fn main() -> eframe::Result {
             viewport = viewport.with_maximized(true);
         }
     }
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
-    eframe::run_native("VT520", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    // Num Lock, the keypad's top row and Alt+F3..F10 never reach egui; take them from the message loop.
+    #[cfg(windows)]
+    {
+        options.event_loop_builder = Some(Box::new(|b| winkeys::install(b)));
+    }
+    let creator: eframe::AppCreator<'_> = Box::new(|cc| Ok(Box::new(app::App::new(cc))));
+    // Elsewhere there is no message hook, so the app runs on our own event loop with a key tap on it.
+    #[cfg(not(windows))]
+    {
+        keytap::run(options, creator)
+    }
+    #[cfg(windows)]
+    {
+        eframe::run_native("VT520", options, creator)
+    }
 }
 
 #[cfg(test)]

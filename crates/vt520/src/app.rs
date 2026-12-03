@@ -15,6 +15,7 @@ use crate::session::Session;
 use crate::ssh::{Interaction, Question, QuestionKind};
 use crate::state::{State, WindowState};
 use crate::tabs;
+use crate::winkeys;
 use crate::transport::{Connection, Target};
 use profile_pages::{EditTarget, Page, PageState, PasswordOffer, Picker, Section};
 use eframe::egui::{self, Pos2, Sense, Vec2};
@@ -114,6 +115,7 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> App {
+        winkeys::set_context(cc.egui_ctx.clone());
         let cat = Catalogue::load();
         let factory = Settings::factory(&cat);
         let dir = config_dir();
@@ -393,6 +395,16 @@ impl App {
     }
 
     fn handle_input(&mut self, ctx: &egui::Context) {
+        // PF1-PF4, Alt+F3..F10 and the Num Lock lock-in are for a connected terminal with the
+        // keyboard only: anywhere else those keys keep their Windows meanings.
+        let terminal_has_keys = ctx.input(|i| i.focused)
+            && self.view == View::Terminal
+            && !self.modal_open()
+            && !ctx.egui_wants_keyboard_input()
+            && self.sessions.get(self.active).is_some_and(|s| s.connected());
+        winkeys::set_active(terminal_has_keys);
+        // Keys the message loop queued. Always drained, so none wait around to be sent later.
+        let hooked = winkeys::take();
         // While a pop-up is open, keys belong to it, not to the host.
         if self.view != View::Terminal || self.modal_open() || ctx.egui_wants_keyboard_input() {
             return;
@@ -418,7 +430,7 @@ impl App {
         }
         let mut locals = Vec::new();
         if let Some(s) = self.sessions.get_mut(self.active) {
-            for ev in input::frame_events(&rest) {
+            for ev in hooked.into_iter().chain(input::frame_events(&rest)) {
                 self.selection = None;
                 locals.extend(s.key(&ev));
             }
@@ -879,6 +891,7 @@ fn pending_panel(ui: &mut egui::Ui, p: &mut Pending, offer: Option<bool>) -> Opt
 
 impl eframe::App for App {
     fn on_exit(&mut self) {
+        winkeys::set_active(false);
         self.save_state();
     }
 
