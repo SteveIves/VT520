@@ -7,19 +7,21 @@ use crate::font::{wanted_characters, BitmapFont};
 use crate::input;
 use crate::layout;
 use crate::prefs::{Prefs, ResizeMode};
-use crate::profiles::{Kind, Library};
+use crate::profiles::{Endpoint, Kind, Library};
+use crate::secrets;
 use crate::render::{self, Atlas, Colors, PaintOptions};
 use crate::selection::{self, Selection};
 use crate::session::Session;
 use crate::ssh::{Interaction, Question, QuestionKind};
+use crate::state::{State, WindowState};
 use crate::tabs;
 use crate::transport::{Connection, Target};
-use profile_pages::{EditTarget, Page, PageState, Picker, Section};
+use profile_pages::{EditTarget, Page, PageState, PasswordOffer, Picker, Section};
 use eframe::egui::{self, Pos2, Sense, Vec2};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use vt520_core::Terminal;
 use vt520_keyboard::{LocalFunction, Style};
 use vt520_setup::settings::Settings;
@@ -67,6 +69,9 @@ pub struct App {
     settings_path: PathBuf,
     prefs_path: PathBuf,
     profiles_path: PathBuf,
+    /// What is remembered between runs: the window's place and the profile used last.
+    state: State,
+    state_path: PathBuf,
     /// A user-supplied BDF font; `None` means the built-in font, redrawn at whatever size fits.
     user_font: Option<BitmapFont>,
     wanted: Vec<char>,
@@ -90,6 +95,8 @@ pub struct App {
     pages: PageState,
     /// The pop-up the + button opens, to pick a profile to open a connection from.
     picker: Option<Picker>,
+    /// Offers to remember a password the user typed, waiting for an answer.
+    offers: Vec<PasswordOffer>,
     /// A connection being opened on a background thread, started from the picker.
     pending: Option<Pending>,
     notice: Option<String>,
@@ -153,6 +160,9 @@ impl App {
             }
             Err(e) => notice = Some(format!("could not read profiles: {e}")),
         }
+        let state_path = dir.join("state.json");
+        let state = State::load(&state_path);
+        let last_profile = state.last_profile.filter(|&id| lib.profile(id).is_some());
         let user_font = load_user_font(&dir, &mut notice);
         let wanted = wanted_characters();
         let ttf = load_ttf(&lib.default_prefs.font_file).0;
@@ -168,6 +178,8 @@ impl App {
             settings_path,
             prefs_path,
             profiles_path,
+            state,
+            state_path,
             user_font,
             wanted,
             ttf,
@@ -183,8 +195,10 @@ impl App {
             // Nothing is open at start-up, so begin on the list of profiles to open.
             view: View::Profiles,
             had_sessions: false,
-            pages: PageState::default(),
+            // The profile used last is the one picked to begin with.
+            pages: PageState::new(last_profile),
             picker: None,
+            offers: Vec::new(),
             pending: None,
             notice,
             chrome: Vec2::new(16.0, 90.0),
@@ -193,6 +207,13 @@ impl App {
             last_cell: (0, 0),
             last_active: 0,
         }
+    }
+
+    /// Whose remembered password to look up for a connection from `profile`: only when the profile
+    /// says it has one.
+    fn remembered(&self, profile: u64) -> Option<(u64, Endpoint)> {
+        let p = self.lib.profile(profile)?;
+        p.password_saved.then(|| (p.id, p.endpoint.clone()))
     }
 
     /// Preferences of the tab being shown, or the defaults when there is none.
@@ -212,8 +233,8 @@ impl App {
                 (Some(t), c, r)
             }
         };
-        let (rx, questions) = spawn_open(ctx, target.clone(), cols, rows);
-        self.pending = Some(Pending { profile, target, term, reuse, rx, questions, question: None, answer: String::new() });
+        let (rx, questions, typed) = spawn_open(ctx, target.clone(), cols, rows, self.remembered(profile));
+        self.pending = Some(Pending { profile, target, term, reuse, rx, typed, save_password: false, cancelled: false, questions, question: None, answer: String::new() });
     }
 
     fn poll_pending(&mut self) {
@@ -232,12 +253,14 @@ impl App {
         match (outcome, p.term, p.reuse) {
             (Ok(conn), Some(term), _) => {
                 self.add_session(Session::with_connection(p.target, conn, term, Style::IbmPc), p.profile);
+                self.remember_typed_password(p.profile, &p.typed, p.save_password);
                 self.picker = None;
             }
             (Ok(conn), None, Some(i)) => {
                 // The tab may have been closed or replaced while we waited; then the connection is dropped.
                 if let Some(s) = self.sessions.get_mut(i).filter(|s| s.conn.is_none() && s.target == p.target) {
                     s.attach(conn);
+                    self.remember_typed_password(p.profile, &p.typed, p.save_password);
                 }
             }
             (Ok(_), None, None) => {}
@@ -246,6 +269,7 @@ impl App {
                     s.reconnect_failed(&e);
                 }
             }
+            (Err(_), _, None) if p.cancelled => self.picker = None,
             (Err(e), _, None) => {
                 if let Some(d) = self.picker.as_mut() {
                     d.error = Some(e);
@@ -262,17 +286,28 @@ impl App {
     /// Open a tab straight away; it shows the progress and asks its questions itself.
     fn open_in_tab(&mut self, ctx: &egui::Context, profile: u64, target: Target) {
         let term = Terminal::with_config(self.lib.setup(profile).terminal_config());
-        let (outcome, questions) = spawn_open(ctx, target.clone(), term.cols() as u16, term.rows() as u16);
-        self.add_session(Session::connecting(target, term, Style::IbmPc, outcome, questions), profile);
+        let (outcome, questions, typed) = spawn_open(ctx, target.clone(), term.cols() as u16, term.rows() as u16, self.remembered(profile));
+        let mut s = Session::connecting(target, term, Style::IbmPc, outcome, questions);
+        s.typed = Some(typed);
+        self.add_session(s, profile);
     }
 
     /// Carry out what the user did in the connecting panel.
     fn apply_panel(&mut self, action: PanelAction) {
         match action {
-            PanelAction::Cancel => self.pending = None,
+            // Cancelling is the end of it: the pop-up that started the connection goes too.
+            PanelAction::Cancel => {
+                self.pending = None;
+                self.picker = None;
+            }
             PanelAction::Answer(answer) => {
                 if let Some(p) = self.pending.as_mut() {
                     if let Some(q) = p.question.take() {
+                        // Cancelling a password or passphrase prompt (as opposed to saying no to a
+                        // host key) ends the attempt without an error to show.
+                        if answer.is_none() && q.kind != QuestionKind::Confirm {
+                            p.cancelled = true;
+                        }
                         let _ = q.reply.send(answer);
                     }
                     p.answer.clear();
@@ -286,10 +321,11 @@ impl App {
         if self.picker.is_some() {
             return;
         }
+        let offer = self.pending.as_ref().and_then(|p| self.lib.profile(p.profile)).and_then(|p| p.offer_to_save());
         let Some(p) = self.pending.as_mut() else { return };
         let mut action = None;
         dialog::modal(ctx, "connecting", "Connecting", |ui| {
-            action = pending_panel(ui, p);
+            action = pending_panel(ui, p, offer);
         });
         if let Some(a) = action {
             self.apply_panel(a);
@@ -349,7 +385,7 @@ impl App {
 
     /// A pop-up dialog is open: it is modal, so the terminal must not see the keyboard.
     fn modal_open(&self) -> bool {
-        self.confirm.is_some() || self.picker.is_some() || self.pending.is_some() || self.pages.dialog.is_some()
+        self.confirm.is_some() || self.picker.is_some() || self.pending.is_some() || self.pages.dialog.is_some() || !self.offers.is_empty()
     }
 
     fn handle_input(&mut self, ctx: &egui::Context) {
@@ -388,8 +424,41 @@ impl App {
         }
     }
 
+    /// Keep track of where the window is, for next time. A maximised window keeps the place it had
+    /// before, which un-maximising returns to; a minimised one has no place worth keeping.
+    fn track_window(&mut self, ctx: &egui::Context) {
+        let (inner, outer, maximized, minimized, scale) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.inner_rect, v.outer_rect, v.maximized, v.minimized, v.native_pixels_per_point)
+        });
+        if minimized == Some(true) {
+            return;
+        }
+        let kept = self.state.window.unwrap_or_default();
+        self.state.window = if maximized == Some(true) {
+            Some(WindowState { maximized: true, ..kept })
+        } else if let (Some(inner), Some(outer)) = (inner, outer) {
+            Some(WindowState { x: outer.min.x, y: outer.min.y, width: inner.width(), height: inner.height(), scale: scale.unwrap_or(1.0), maximized: false })
+        } else {
+            self.state.window
+        };
+    }
+
+    fn save_state(&self) {
+        let _ = self.state.save(&self.state_path);
+    }
+
     /// Open a connection from the profile `id` (the picker shows the progress and any error).
     fn connect_profile(&mut self, ctx: &egui::Context, id: u64) {
+        if self.lib.profile(id).is_none() {
+            return;
+        }
+        // The profile used last is the one to pick next time.
+        if self.state.last_profile != Some(id) {
+            self.state.last_profile = Some(id);
+            self.save_state();
+        }
+        self.pages.selected = Some(id);
         let Some(p) = self.lib.profile(id) else { return };
         match p.endpoint.target(&p.setup) {
             Ok(t) => {
@@ -663,6 +732,11 @@ fn migrate_file(old: &std::path::Path, new: &std::path::Path) {
     }
 }
 
+/// The folder SSH keeps its files in: the user's `~/.ssh`, shared with OpenSSH.
+fn ssh_dir() -> PathBuf {
+    crate::ssh::default_ssh_dir().unwrap_or_else(|| config_dir().join("ssh"))
+}
+
 /// Write a file in the config folder, creating the folder if need be.
 fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
@@ -689,7 +763,12 @@ fn load_user_font(dir: &std::path::Path, notice: &mut Option<String>) -> Option<
 /// Open `target` on a background thread, so the window stays alive while it waits. The outcome and
 /// the questions the connection asks (host key, password) arrive on the returned channels. If the
 /// receiver is dropped (cancelled) the connection is closed as soon as it opens.
-fn spawn_open(ctx: &egui::Context, target: Target, cols: u16, rows: u16) -> (Receiver<Result<Connection, String>>, Receiver<Question>) {
+///
+/// `remembered` is the profile whose saved password should be looked up (on that thread, since the
+/// system credential store can be slow or ask the user to unlock it) and handed to an SSH login.
+///
+/// The third result is where a password the user types is left if the login succeeds with it.
+fn spawn_open(ctx: &egui::Context, target: Target, cols: u16, rows: u16, remembered: Option<(u64, Endpoint)>) -> (Receiver<Result<Connection, String>>, Receiver<Question>, TypedPassword) {
     let (tx, outcome) = mpsc::channel();
     let (qtx, questions) = mpsc::channel();
     let c = ctx.clone();
@@ -697,13 +776,26 @@ fn spawn_open(ctx: &egui::Context, target: Target, cols: u16, rows: u16) -> (Rec
         let c = ctx.clone();
         Arc::new(move || c.request_repaint())
     };
-    let ia = Interaction { ask: qtx, wake, ssh_dir: crate::ssh::default_ssh_dir().unwrap_or_else(|| config_dir().join("ssh")) };
+    let typed = TypedPassword::default();
+    let mut ia = Interaction {
+        ask: qtx,
+        wake,
+        ssh_dir: ssh_dir(),
+        password: None,
+        typed: Arc::clone(&typed),
+    };
     std::thread::spawn(move || {
+        if let Some((profile, endpoint)) = remembered {
+            ia.password = secrets::load_password(&secrets::OsStore, profile, &endpoint);
+        }
         let _ = tx.send(Connection::open(target, cols, rows, Some(ia)));
         c.request_repaint();
     });
-    (outcome, questions)
+    (outcome, questions, typed)
 }
+
+/// Where a login leaves the password the user typed, if it worked.
+type TypedPassword = Arc<Mutex<Option<String>>>;
 
 /// A connection being opened on a background thread.
 struct Pending {
@@ -714,6 +806,11 @@ struct Pending {
     term: Option<Terminal>,
     reuse: Option<usize>,
     rx: Receiver<Result<Connection, String>>,
+    typed: TypedPassword,
+    /// The "Save password" box of the password question was ticked.
+    save_password: bool,
+    /// The user cancelled a prompt, so the attempt ended without there being a failure to report.
+    cancelled: bool,
     /// What the connection needs to ask (host key, password), and what is being asked now.
     questions: Receiver<Question>,
     question: Option<Question>,
@@ -728,7 +825,10 @@ enum PanelAction {
 }
 
 /// Progress of a connection attempt: a spinner, or the question the connection is waiting on.
-fn pending_panel(ui: &mut egui::Ui, p: &mut Pending) -> Option<PanelAction> {
+///
+/// `offer` is whether to offer to remember a password (and whether that would replace a saved one):
+/// a "Save password" box then goes with the password question.
+fn pending_panel(ui: &mut egui::Ui, p: &mut Pending, offer: Option<bool>) -> Option<PanelAction> {
     let mut action = None;
     // Enter is the default button and Escape is Cancel or No.
     let enter = dialog::enter_pressed(ui.ctx());
@@ -746,12 +846,18 @@ fn pending_panel(ui: &mut egui::Ui, p: &mut Pending) -> Option<PanelAction> {
             });
         }
         Some((text, kind)) => {
+            // A password (not a key passphrase or a one-time code) can be remembered.
+            let is_password = kind == QuestionKind::Secret && text.to_lowercase().contains("password");
             ui.label(text);
             if kind != QuestionKind::Confirm {
                 let field = ui.add(egui::TextEdit::singleline(&mut p.answer).password(kind == QuestionKind::Secret).desired_width(f32::INFINITY));
                 if !field.has_focus() && p.answer.is_empty() {
                     field.request_focus();
                 }
+            }
+            if let (true, Some(replacing)) = (is_password, offer) {
+                let label = if replacing { "Replace the saved password with this one" } else { "Save password" };
+                ui.checkbox(&mut p.save_password, label).on_hover_text(format!("Kept in {}, not in the profile file", secrets::store_name()));
             }
             let (yes, no) = if kind == QuestionKind::Confirm { ("Yes", "No") } else { ("OK", "Cancel") };
             dialog::buttons(ui, |ui| {
@@ -768,20 +874,27 @@ fn pending_panel(ui: &mut egui::Ui, p: &mut Pending) -> Option<PanelAction> {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self) {
+        self.save_state();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.track_window(&ctx);
         self.poll_pending();
         for s in &mut self.sessions {
             s.pump();
         }
+        self.collect_password_offers();
         // Enter in an ended SSH tab: reconnect, asking for passwords again if the host wants them.
         for i in 0..self.sessions.len() {
             if std::mem::take(&mut self.sessions[i].want_reconnect) {
                 let target = self.sessions[i].target.clone();
                 if Self::asks_in_terminal(&self.sessions[i].prefs, &target) {
                     let (cols, rows) = (self.sessions[i].term.cols() as u16, self.sessions[i].term.rows() as u16);
-                    let (outcome, questions) = spawn_open(&ctx, target, cols, rows);
+                    let (outcome, questions, typed) = spawn_open(&ctx, target, cols, rows, self.remembered(self.sessions[i].profile));
                     self.sessions[i].begin_connect(outcome, questions);
+                    self.sessions[i].typed = Some(typed);
                 } else if self.pending.is_none() {
                     self.start_connect(&ctx, self.sessions[i].profile, target, Some(i));
                 }
@@ -859,6 +972,8 @@ impl eframe::App for App {
                 }
                 if leave_page {
                     self.view = View::Terminal;
+                    // Closing the page is closing it: it opens at the list again, not where it was.
+                    self.pages.show_list();
                 }
             });
         });
@@ -906,6 +1021,7 @@ impl eframe::App for App {
 
         self.picker_window(&ctx);
         self.list_dialogs(&ctx);
+        self.offer_window(&ctx);
         self.connecting_window(&ctx);
         self.check_quit(&ctx);
         self.confirm_window(&ctx);

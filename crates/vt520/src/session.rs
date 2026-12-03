@@ -7,6 +7,7 @@ use crate::transport::{Connection, Event, Target};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 use vt520_core::Terminal;
 #[cfg(test)]
 use vt520_core::TerminalConfig;
@@ -33,6 +34,9 @@ pub struct Session {
     pub name: String,
     /// This tab's Preferences: a copy of its connection's, kept in step by the app when they are edited.
     pub prefs: Prefs,
+    /// Where the login leaves a password the user typed, until the app has looked at it (to offer to
+    /// remember it). Set by the app when it starts the connection.
+    pub typed: Option<Arc<Mutex<Option<String>>>>,
     pub conn: Option<Connection>,
     pub term: Terminal,
     pub keyboard: Keyboard,
@@ -101,6 +105,7 @@ impl Session {
             profile: 0,
             name: String::new(),
             prefs: Prefs::default(),
+            typed: None,
             conn,
             term,
             keyboard: Keyboard::new(style),

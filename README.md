@@ -22,7 +22,12 @@ is the first target.
 - **Multiple connections in tabs.** Each tab is an independent terminal. Connect over:
   - **SSH**, using a built-in client (no `ssh` program needed). It shares your `~/.ssh` folder:
     `known_hosts`, `config` host aliases, key files and the ssh-agent, with password and
-    keyboard-interactive login. Passwords and host-key questions are asked in a dialog or, if you
+    keyboard-interactive login. Keys and the agent are tried first. A profile can remember a password,
+    kept in the system credential store (Windows Credential Manager, macOS Keychain, or the Linux
+    Secret Service) rather than in `profiles.json`; it is only used if the host does not accept a key.
+    After you type a password at a prompt and it works, the app offers to remember it (with a "Don't
+    ask me again" box, which turns the offer off in that profile's Preferences; the default for new
+    profiles is in the default Preferences). Passwords and host-key questions are asked in a dialog or, if you
     prefer, in the terminal itself as PuTTY does.
   - **Telnet**, with option negotiation and window-size reporting.
   - **Serial** ports.
@@ -61,7 +66,8 @@ Settings are kept as JSON files in `%APPDATA%\SteveIves\vt520` (`~/.config/Steve
 systems): `default-settings.json` and `default-preferences.json` (the defaults new profiles start from)
 and `profiles.json` (the saved profiles, each with the Set-Up values that differ from the factory
 settings and its Preferences). They are created on first run, with every default written out, so they
-are easy to edit by hand.
+are easy to edit by hand. `state.json` is not a setting: it remembers the window's position and size (and
+whether it was maximised) and the profile used last, which is selected in the list next time.
 
 ## Project layout
 

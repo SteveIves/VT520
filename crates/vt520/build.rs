@@ -3,6 +3,9 @@
 //! up by one each time this script runs, which is whenever the code of the app or the crates it
 //! uses has changed since the last build. The file is not tracked by git, so a fresh checkout
 //! starts again at 1.
+//!
+//! For Windows it also embeds the icon (`assets/icon.ico`) and the version in the executable, so
+//! Explorer, shortcuts and the taskbar show the icon without the program having to be running.
 
 use std::path::PathBuf;
 
@@ -14,10 +17,33 @@ fn main() {
         println!("cargo:warning=could not save the build number: {e}");
     }
     println!("cargo:rustc-env=VT520_BUILD={build}");
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
+        embed_windows_resources(build);
+    }
 
     // Run again when any code that goes into the app changes (the counter file itself is not listed,
     // or every build would trigger another).
+    println!("cargo:rerun-if-changed=assets/icon.ico");
     for path in ["src", "Cargo.toml", "../vt520-core/src", "../vt520-keyboard/src", "../vt520-setup/src", "../vt520-setup/data"] {
         println!("cargo:rerun-if-changed={path}");
+    }
+}
+
+/// Put the icon and the version into the executable's resources.
+fn embed_windows_resources(build: u64) {
+    let number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let (major, minor) = (number("CARGO_PKG_VERSION_MAJOR"), number("CARGO_PKG_VERSION_MINOR"));
+    let version = format!("{major}.{minor}.{build}");
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon("assets/icon.ico")
+        .set("ProductName", "VT520")
+        .set("FileDescription", "VT520 terminal emulator")
+        .set("ProductVersion", &version)
+        .set("FileVersion", &version)
+        .set_version_info(winresource::VersionInfo::FILEVERSION, (major << 48) | (minor << 32) | (build << 16))
+        .set_version_info(winresource::VersionInfo::PRODUCTVERSION, (major << 48) | (minor << 32) | (build << 16));
+    if let Err(e) = res.compile() {
+        // The program works without it; only the icon in Explorer and on shortcuts is lost.
+        println!("cargo:warning=could not embed the icon and version: {e}");
     }
 }

@@ -120,9 +120,18 @@ impl Endpoint {
         }
     }
 
-    /// One line saying what the profile connects to, for lists.
-    pub fn summary(&self, setup: &Settings) -> String {
-        self.target(setup).map(|t| t.label()).unwrap_or_else(|_| "(not filled in yet)".into())
+    /// One line saying what the profile connects to, for lists that show the type separately: SSH
+    /// as `user@host:port` and Telnet as `host:port`, always with the port. An SSH profile with no
+    /// user shows the one the login will use, which `default_user` gives for a host.
+    pub fn summary(&self, setup: &Settings, default_user: &dyn Fn(&str) -> String) -> String {
+        match self.target(setup) {
+            Ok(Target::Ssh { user, host, port }) => {
+                let user = if user.is_empty() { default_user(&host) } else { user };
+                if user.is_empty() { format!("{host}:{port}") } else { format!("{user}@{host}:{port}") }
+            }
+            Ok(t) => t.label(),
+            Err(_) => "(not filled in yet)".into(),
+        }
     }
 }
 
@@ -156,6 +165,18 @@ pub struct Profile {
     pub endpoint: Endpoint,
     pub setup: Settings,
     pub prefs: Prefs,
+    /// A password is remembered for this (SSH) profile in the system credential store. The password
+    /// itself is never in the file; see `secrets.rs`.
+    pub password_saved: bool,
+}
+
+impl Profile {
+    /// Whether to offer to remember a password the user has just typed for this profile: never for
+    /// one that is not SSH or whose Preferences say not to ask, otherwise `Some(replacing)`, where
+    /// `replacing` is true if a saved password exists (and so was not accepted).
+    pub fn offer_to_save(&self) -> Option<bool> {
+        (matches!(self.endpoint, Endpoint::Ssh { .. }) && self.prefs.offer_to_save_password).then_some(self.password_saved)
+    }
 }
 
 /// Every saved profile, and the Set-Up values and Preferences that new ones start from.
@@ -178,6 +199,8 @@ struct ProfileFile {
     setup: serde_json::Value,
     #[serde(default)]
     prefs: Prefs,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    password_saved: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -249,6 +272,7 @@ impl Library {
             endpoint: Endpoint::new(kind),
             setup: self.default_setup.clone(),
             prefs: self.default_prefs.clone(),
+            password_saved: false,
         });
         self.sort();
         id
@@ -291,6 +315,7 @@ impl Library {
                     endpoint: p.endpoint.clone(),
                     setup: p.setup.to_value(Some(factory)),
                     prefs: p.prefs.clone(),
+                    password_saved: p.password_saved,
                 };
                 serde_json::to_value(file).expect("profiles serialise")
             })
@@ -329,7 +354,8 @@ impl Library {
                 skipped += 1;
                 continue;
             }
-            profiles.push(Profile { id: f.id, name, endpoint: f.endpoint, setup, prefs: f.prefs.clamped() });
+            let password_saved = f.password_saved && matches!(f.endpoint, Endpoint::Ssh { .. });
+            profiles.push(Profile { id: f.id, name, endpoint: f.endpoint, setup, prefs: f.prefs.clamped(), password_saved });
         }
         // Hand-edited files may lack ids, repeat them or repeat names.
         let mut seen = std::collections::HashSet::new();
@@ -399,7 +425,13 @@ mod tests {
         let e = Endpoint::Ssh { user: String::new(), host: "h".into(), port: "99999".into() };
         assert!(e.target(&setup).unwrap_err().contains("port"));
         assert!(Endpoint::Serial { port: " ".into() }.target(&setup).unwrap_err().contains("port name"));
-        assert_eq!(Endpoint::new(Kind::Telnet).summary(&setup), "(not filled in yet)");
+        let local = |_: &str| "me".to_string();
+        assert_eq!(Endpoint::new(Kind::Telnet).summary(&setup, &local), "(not filled in yet)");
+        assert_eq!(ssh("example.com").summary(&setup, &local), "me@example.com:22", "no \"ssh\" in front, and the user the login will use");
+        assert_eq!(ssh("example.com").summary(&setup, &|_| String::new()), "example.com:22", "nothing to show when that is unknown");
+        let named = Endpoint::Ssh { user: "steve".into(), host: "vms".into(), port: "2222".into() };
+        assert_eq!(named.summary(&setup, &local), "steve@vms:2222", "a named user wins");
+        assert_eq!(Endpoint::Telnet { host: "old".into(), port: "23".into() }.summary(&setup, &local), "old:23");
     }
 
     #[test]
@@ -412,7 +444,7 @@ mod tests {
         setup.set(&c, "comm_word_size", "7 bits").unwrap();
         setup.set(&c, "comm_parity", "even").unwrap();
         setup.set(&c, "comm_stop_bits", "2 bits").unwrap();
-        assert_eq!(e.summary(&setup), "COM3 19200 7E2");
+        assert_eq!(e.summary(&setup, &|_| String::new()), "COM3 19200 7E2");
         setup.set(&c, "comm_parity", "odd, unchecked").unwrap();
         assert_eq!(serial_line(&setup).unwrap().parity, Parity::Odd);
         setup.set(&c, "comm_parity", "mark").unwrap();
@@ -470,13 +502,39 @@ mod tests {
         }
         let t = lib.add("Box", Kind::Ssh);
         lib.profile_mut(t).unwrap().endpoint = Endpoint::Ssh { user: "me".into(), host: "box".into(), port: "2200".into() };
+        lib.profile_mut(t).unwrap().password_saved = true;
         let text = lib.profiles_to_json(&factory);
+        assert_eq!(text.matches("password_saved").count(), 1, "only written where it is set, and never a password");
         assert!(text.contains("38400 baud") && !text.contains("auto_wrap"), "only what differs from the factory settings is written");
         assert!(text.contains("\"type\": \"serial\"") && text.contains("\"host\": \"box\""));
         assert!(text.find("\"name\"").unwrap() < text.find("\"type\"").unwrap(), "a profile starts with its name and type");
         let mut back = Library::new(factory.clone(), Prefs::default());
         assert_eq!(back.load_profiles(&c, &factory, &text).unwrap(), 0);
         assert_eq!(back.profiles, lib.profiles);
+    }
+
+    #[test]
+    fn whether_to_offer_to_save_passwords_is_inherited_from_the_default_preferences() {
+        let (_, _, mut lib) = library();
+        let first = lib.add("First", Kind::Ssh);
+        assert_eq!(lib.profile(first).unwrap().offer_to_save(), Some(false), "on unless turned off");
+        lib.default_prefs.offer_to_save_password = false;
+        let second = lib.add("Second", Kind::Ssh);
+        assert_eq!(lib.profile(second).unwrap().offer_to_save(), None, "a new profile copies the default");
+        assert_eq!(lib.profile(first).unwrap().offer_to_save(), Some(false), "existing ones are not touched");
+    }
+
+    #[test]
+    fn an_offer_to_save_a_password_is_made_only_where_it_makes_sense() {
+        let (_, _, mut lib) = library();
+        let ssh = lib.add("Box", Kind::Ssh);
+        let telnet = lib.add("Old", Kind::Telnet);
+        assert_eq!(lib.profile(ssh).unwrap().offer_to_save(), Some(false));
+        assert_eq!(lib.profile(telnet).unwrap().offer_to_save(), None, "only SSH profiles have passwords");
+        lib.profile_mut(ssh).unwrap().password_saved = true;
+        assert_eq!(lib.profile(ssh).unwrap().offer_to_save(), Some(true), "it would replace the saved one");
+        lib.profile_mut(ssh).unwrap().prefs.offer_to_save_password = false;
+        assert_eq!(lib.profile(ssh).unwrap().offer_to_save(), None, "not when told not to ask");
     }
 
     #[test]

@@ -48,6 +48,12 @@ pub struct Interaction {
     pub wake: Arc<dyn Fn() + Send + Sync>,
     /// The folder holding `known_hosts`, `config` and the private keys (normally `~/.ssh`).
     pub ssh_dir: PathBuf,
+    /// A password the user has asked to be remembered for this profile. It is tried once, after keys,
+    /// before the user is asked.
+    pub password: Option<String>,
+    /// Filled in when a login succeeds with a password the user typed in answer to a question, so the
+    /// app can offer to remember it. Stays empty after a key login or a remembered password.
+    pub typed: Arc<Mutex<Option<String>>>,
 }
 
 impl Interaction {
@@ -318,8 +324,22 @@ fn remaining(result: &AuthResult) -> MethodSet {
 }
 
 /// Log in: whatever the server accepts, in the order OpenSSH tries — agent and key files, then
-/// keyboard-interactive, then password.
+/// keyboard-interactive, then password. A remembered password is tried once, before the user is
+/// asked, and only after the keys; it is never sent twice, so a wrong one cannot lock the account.
 async fn authenticate(handle: &mut client::Handle<Client>, user: &str, host: &str, identities: &[PathBuf], ia: &Interaction) -> Result<(), String> {
+    let mut typed = None;
+    let result = authenticate_with(handle, user, host, identities, ia, &mut typed).await;
+    if result.is_ok() {
+        if let Ok(mut slot) = ia.typed.lock() {
+            *slot = typed;
+        }
+    }
+    result
+}
+
+/// `typed` ends up holding the last password the user typed, which after a successful login is the
+/// one that worked.
+async fn authenticate_with(handle: &mut client::Handle<Client>, user: &str, host: &str, identities: &[PathBuf], ia: &Interaction, typed: &mut Option<String>) -> Result<(), String> {
     let first = handle.authenticate_none(user).await.map_err(es)?;
     if first.success() {
         return Ok(());
@@ -330,17 +350,28 @@ async fn authenticate(handle: &mut client::Handle<Client>, user: &str, host: &st
             return Ok(());
         }
     }
+    let mut saved = ia.password.clone();
+    if methods.contains(&MethodKind::Password) {
+        if let Some(pw) = saved.take() {
+            let r = handle.authenticate_password(user, pw).await.map_err(es)?;
+            if r.success() {
+                return Ok(());
+            }
+            methods = remaining(&r);
+        }
+    }
     for attempt in 0..3 {
         let keyboard = methods.contains(&MethodKind::KeyboardInteractive);
         let password = methods.contains(&MethodKind::Password);
         if keyboard && (attempt == 0 || !password) {
-            match keyboard_interactive(handle, user, ia).await? {
+            match keyboard_interactive(handle, user, ia, &mut saved, typed).await? {
                 Ok(()) => return Ok(()),
                 Err(m) => methods = m,
             }
         } else if password {
             let text = format!("Password for {user}@{host}");
             let Some(pw) = ia.ask(QuestionKind::Secret, text).await else { return Err("cancelled".into()) };
+            *typed = Some(pw.clone());
             let r = handle.authenticate_password(user, pw).await.map_err(es)?;
             if r.success() {
                 return Ok(());
@@ -353,7 +384,7 @@ async fn authenticate(handle: &mut client::Handle<Client>, user: &str, host: &st
     Err("authentication failed".into())
 }
 
-async fn keyboard_interactive(handle: &mut client::Handle<Client>, user: &str, ia: &Interaction) -> Result<Result<(), MethodSet>, String> {
+async fn keyboard_interactive(handle: &mut client::Handle<Client>, user: &str, ia: &Interaction, saved: &mut Option<String>, typed: &mut Option<String>) -> Result<Result<(), MethodSet>, String> {
     let mut reply = handle.authenticate_keyboard_interactive_start(user, None).await.map_err(es)?;
     loop {
         match reply {
@@ -367,7 +398,19 @@ async fn keyboard_interactive(handle: &mut client::Handle<Client>, user: &str, i
                         text = format!("{}\n{text}", instructions.trim());
                     }
                     let kind = if p.echo { QuestionKind::Text } else { QuestionKind::Secret };
-                    answers.push(ia.ask(kind, text).await.ok_or("cancelled")?);
+                    // A prompt for the password is answered with the remembered one, once.
+                    let is_password = !p.echo && p.prompt.to_lowercase().contains("password");
+                    let remembered = if is_password { saved.take() } else { None };
+                    answers.push(match remembered {
+                        Some(pw) => pw,
+                        None => {
+                            let answer = ia.ask(kind, text).await.ok_or("cancelled")?;
+                            if is_password {
+                                *typed = Some(answer.clone());
+                            }
+                            answer
+                        }
+                    });
                 }
                 reply = handle.authenticate_keyboard_interactive_respond(answers).await.map_err(es)?;
             }
@@ -433,6 +476,26 @@ pub fn default_ssh_dir() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join(".ssh"))
 }
 
+/// The user an SSH login uses when the profile names none: what `~/.ssh/config` says for the host,
+/// otherwise the local account name. Reads the config file once, so a list can ask about many hosts.
+pub struct DefaultUser {
+    config: String,
+    home: PathBuf,
+}
+
+impl DefaultUser {
+    pub fn load(ssh_dir: &Path) -> DefaultUser {
+        DefaultUser {
+            config: std::fs::read_to_string(ssh_dir.join("config")).unwrap_or_default(),
+            home: ssh_dir.parent().map(Path::to_path_buf).unwrap_or_default(),
+        }
+    }
+
+    pub fn for_host(&self, host: &str) -> String {
+        ssh_config::lookup(&self.config, host, &self.home).user.unwrap_or_else(local_user)
+    }
+}
+
 fn local_user() -> String {
     std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
 }
@@ -442,15 +505,32 @@ mod tests {
     use super::*;
     use russh::server::{self, Auth, Msg, Server as _, Session};
     use russh::{Channel, ChannelId};
+    use std::borrow::Cow;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    /// How the test server lets people in. Password "secret" always works unless `password_login`
+    /// is off; a public key and keyboard-interactive are offered when asked for.
     #[derive(Clone)]
-    struct TestServer;
+    struct TestServer {
+        /// The one public key that is accepted, if keys are offered.
+        key: Option<PublicKey>,
+        /// Offer keyboard-interactive (one "Password: " prompt) instead of the password method.
+        keyboard: bool,
+        /// How many passwords, by either method, the server has been given.
+        tries: Arc<AtomicUsize>,
+    }
+
+    impl TestServer {
+        fn password_only() -> TestServer {
+            TestServer { key: None, keyboard: false, tries: Arc::new(AtomicUsize::new(0)) }
+        }
+    }
 
     impl server::Server for TestServer {
         type Handler = TestServer;
         fn new_client(&mut self, _: Option<std::net::SocketAddr>) -> TestServer {
-            TestServer
+            self.clone()
         }
     }
 
@@ -459,7 +539,25 @@ mod tests {
         type Error = russh::Error;
 
         async fn auth_password(&mut self, _user: &str, password: &str) -> Result<Auth, Self::Error> {
-            Ok(if password == "secret" { Auth::Accept } else { Auth::reject() })
+            self.tries.fetch_add(1, Ordering::SeqCst);
+            // Like OpenSSH, keep offering the password after a wrong one (russh would drop it).
+            let again = Auth::Reject { proceed_with_methods: Some(MethodSet::from(&[MethodKind::Password][..])), partial_success: false };
+            Ok(if password == "secret" { Auth::Accept } else { again })
+        }
+
+        async fn auth_publickey(&mut self, _user: &str, key: server::VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
+            let ok = self.key.as_ref().is_some_and(|k| k.key_data() == key.public_key.key_data());
+            Ok(if ok { Auth::Accept } else { Auth::reject() })
+        }
+
+        async fn auth_keyboard_interactive<'a>(&'a mut self, _user: &str, _sub: &str, response: Option<server::Response<'a>>) -> Result<Auth, Self::Error> {
+            match response {
+                None => Ok(Auth::Partial { name: "".into(), instructions: "".into(), prompts: Cow::Owned(vec![(Cow::Borrowed("Password: "), false)]) }),
+                Some(mut answers) => {
+                    self.tries.fetch_add(1, Ordering::SeqCst);
+                    Ok(if answers.next().is_some_and(|a| &a[..] == b"secret") { Auth::Accept } else { Auth::reject() })
+                }
+            }
         }
 
         async fn channel_open_session(&mut self, _c: Channel<Msg>, reply: server::ChannelOpenHandle, _s: &mut Session) -> Result<(), Self::Error> {
@@ -494,19 +592,29 @@ mod tests {
     }
 
     fn start_server() -> (tokio::runtime::Runtime, u16) {
+        start_server_with(TestServer::password_only())
+    }
+
+    fn start_server_with(server: TestServer) -> (tokio::runtime::Runtime, u16) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let port = rt.block_on(async {
             let socket = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
             let port = socket.local_addr().unwrap().port();
             let config = server::Config {
                 keys: vec![russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap()],
-                methods: MethodSet::from(&[MethodKind::Password][..]),
+                methods: {
+                    let mut methods = vec![if server.keyboard { MethodKind::KeyboardInteractive } else { MethodKind::Password }];
+                    if server.key.is_some() {
+                        methods.push(MethodKind::PublicKey);
+                    }
+                    MethodSet::from(&methods[..])
+                },
                 auth_rejection_time: Duration::from_millis(0),
                 auth_rejection_time_initial: Some(Duration::from_millis(0)),
                 ..Default::default()
             };
             tokio::spawn(async move {
-                let mut s = TestServer;
+                let mut s = server;
                 let _ = s.run_on_socket(Arc::new(config), &socket).await;
             });
             port
@@ -532,7 +640,7 @@ mod tests {
         });
         let dir = std::env::temp_dir().join(format!("vt520-ssh-{}-{}", std::process::id(), rand::random::<u32>()));
         // The scratch folder plays the part of ~/.ssh, so tests never touch the real one.
-        (Interaction { ask: tx, wake: Arc::new(|| {}), ssh_dir: dir.join(".ssh") }, asked, dir)
+        (Interaction { ask: tx, wake: Arc::new(|| {}), ssh_dir: dir.join(".ssh"), password: None, typed: Arc::default() }, asked, dir)
     }
 
     fn read_until(c: &Connection, needle: &str) -> String {
@@ -571,6 +679,182 @@ mod tests {
             closed = matches!(c.events.recv_timeout(Duration::from_millis(100)), Ok(Event::Closed(_)));
         }
         assert!(closed, "the host closing the session is reported");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn new_key() -> russh::keys::PrivateKey {
+        russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap()
+    }
+
+    /// Put `key` where the client looks for one, as ~/.ssh/id_ed25519.
+    fn install_key(ia: &Interaction, key: &russh::keys::PrivateKey) {
+        std::fs::create_dir_all(&ia.ssh_dir).unwrap();
+        let text = key.to_openssh(russh::keys::ssh_key::LineEnding::LF).unwrap();
+        std::fs::write(ia.ssh_dir.join("id_ed25519"), text.as_bytes()).unwrap();
+    }
+
+    fn password_questions(asked: &Arc<Mutex<Vec<String>>>) -> usize {
+        asked.lock().unwrap().iter().filter(|t| t.contains("assword")).count()
+    }
+
+    #[test]
+    fn the_default_user_is_the_config_files_or_else_the_local_one() {
+        let dir = std::env::temp_dir().join(format!("vt520-ssh-user-{}", std::process::id()));
+        let ssh_dir = dir.join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).unwrap();
+        std::fs::write(ssh_dir.join("config"), "Host lab\n  User alice\n").unwrap();
+        let users = DefaultUser::load(&ssh_dir);
+        assert_eq!(users.for_host("lab"), "alice");
+        assert_eq!(users.for_host("elsewhere"), local_user());
+        assert_eq!(DefaultUser::load(&dir.join("missing")).for_host("lab"), local_user(), "no config file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_key_logs_in_without_asking_for_a_password() {
+        let key = new_key();
+        let server = TestServer { key: Some(key.public_key().clone()), ..TestServer::password_only() };
+        let tries = Arc::clone(&server.tries);
+        let (_rt, port) = start_server_with(server);
+        // Even a password the user asked to be remembered is not sent when a key works.
+        let (mut ia, asked, dir) = answerer("secret", true);
+        ia.password = Some("secret".into());
+        install_key(&ia, &key);
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in with the key");
+        read_until(&c, "hello");
+        assert_eq!(password_questions(&asked), 0, "{:?}", asked.lock().unwrap());
+        assert_eq!(tries.load(Ordering::SeqCst), 0, "no password was sent");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_key_the_server_does_not_accept_falls_back_to_the_password() {
+        let server = TestServer { key: Some(new_key().public_key().clone()), ..TestServer::password_only() };
+        let tries = Arc::clone(&server.tries);
+        let (_rt, port) = start_server_with(server);
+        let (ia, asked, dir) = answerer("secret", true);
+        install_key(&ia, &new_key());
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in with the password");
+        read_until(&c, "hello");
+        assert_eq!(password_questions(&asked), 1, "{:?}", asked.lock().unwrap());
+        assert_eq!(tries.load(Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_remembered_password_is_used_without_asking() {
+        let server = TestServer::password_only();
+        let tries = Arc::clone(&server.tries);
+        let (_rt, port) = start_server_with(server);
+        let (mut ia, asked, dir) = answerer("not asked", true);
+        ia.password = Some("secret".into());
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in");
+        read_until(&c, "hello");
+        assert_eq!(password_questions(&asked), 0, "{:?}", asked.lock().unwrap());
+        assert_eq!(tries.load(Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wrong_remembered_password_is_sent_once_and_then_the_user_is_asked() {
+        let server = TestServer::password_only();
+        let tries = Arc::clone(&server.tries);
+        let (_rt, port) = start_server_with(server);
+        let (mut ia, asked, dir) = answerer("secret", true);
+        ia.password = Some("out of date".into());
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in after being asked");
+        read_until(&c, "hello");
+        assert_eq!(password_questions(&asked), 1);
+        assert_eq!(tries.load(Ordering::SeqCst), 2, "the remembered one once, then the typed one");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Wrong and wrong again: still only one try with the remembered password.
+        let server = TestServer::password_only();
+        let tries = Arc::clone(&server.tries);
+        let (_rt, port) = start_server_with(server);
+        let (mut ia, _, dir) = answerer("also wrong", true);
+        ia.password = Some("out of date".into());
+        assert!(open("steve", "127.0.0.1", port, 80, 24, Some(ia)).is_err());
+        assert_eq!(tries.load(Ordering::SeqCst), 4, "one remembered try and three typed ones");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_remembered_password_answers_a_keyboard_interactive_prompt() {
+        let server = TestServer { keyboard: true, ..TestServer::password_only() };
+        let tries = Arc::clone(&server.tries);
+        let (_rt, port) = start_server_with(server);
+        let (mut ia, asked, dir) = answerer("not asked", true);
+        ia.password = Some("secret".into());
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in");
+        read_until(&c, "hello");
+        assert_eq!(password_questions(&asked), 0, "{:?}", asked.lock().unwrap());
+        assert_eq!(tries.load(Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Without one, the prompt reaches the user.
+        let server = TestServer { keyboard: true, ..TestServer::password_only() };
+        let (_rt, port) = start_server_with(server);
+        let (ia, asked, dir) = answerer("secret", true);
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in");
+        read_until(&c, "hello");
+        assert_eq!(password_questions(&asked), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn typed(ia: &Interaction) -> Option<String> {
+        ia.typed.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_password_the_user_typed_is_reported_after_a_successful_login() {
+        let (_rt, port) = start_server();
+        let (ia, _, dir) = answerer("secret", true);
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in");
+        read_until(&c, "hello");
+        assert_eq!(typed(&ia).as_deref(), Some("secret"));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Through keyboard-interactive too.
+        let (_rt, port) = start_server_with(TestServer { keyboard: true, ..TestServer::password_only() });
+        let (ia, _, dir) = answerer("secret", true);
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in");
+        read_until(&c, "hello");
+        assert_eq!(typed(&ia).as_deref(), Some("secret"));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // When a remembered password has gone stale, the one typed in its place is the one reported.
+        let (_rt, port) = start_server();
+        let (mut ia, _, dir) = answerer("secret", true);
+        ia.password = Some("out of date".into());
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in");
+        read_until(&c, "hello");
+        assert_eq!(typed(&ia).as_deref(), Some("secret"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nothing_is_reported_for_a_key_a_remembered_password_or_a_failed_login() {
+        let key = new_key();
+        let (_rt, port) = start_server_with(TestServer { key: Some(key.public_key().clone()), ..TestServer::password_only() });
+        let (ia, _, dir) = answerer("secret", true);
+        install_key(&ia, &key);
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in with the key");
+        read_until(&c, "hello");
+        assert_eq!(typed(&ia), None);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (_rt, port) = start_server();
+        let (mut ia, _, dir) = answerer("not asked", true);
+        ia.password = Some("secret".into());
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in");
+        read_until(&c, "hello");
+        assert_eq!(typed(&ia), None, "a remembered password is not offered back");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (ia, _, dir) = answerer("wrong", true);
+        assert!(open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).is_err());
+        assert_eq!(typed(&ia), None, "a password that did not work is not offered");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -36,11 +36,14 @@ pub struct Prefs {
     pub close_on_disconnect: bool,
     /// Ask SSH passwords and host keys in the terminal (as PuTTY does) instead of in a dialog.
     pub ssh_prompts_in_terminal: bool,
+    /// After logging in to SSH with a password typed at a prompt, ask whether to remember it. The
+    /// "Don't ask me again" box in that question turns this off for the profile.
+    pub offer_to_save_password: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { resize: ResizeMode::default(), colors: "white".into(), font_height: 20, bdf_scale: 1, trace: false, font_file: String::new(), utf8: true, close_on_disconnect: false, ssh_prompts_in_terminal: false }
+        Prefs { resize: ResizeMode::default(), colors: "white".into(), font_height: 20, bdf_scale: 1, trace: false, font_file: String::new(), utf8: true, close_on_disconnect: false, ssh_prompts_in_terminal: false, offer_to_save_password: true }
     }
 }
 

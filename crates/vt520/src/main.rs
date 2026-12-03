@@ -10,11 +10,13 @@ mod layout;
 mod prefs;
 mod profiles;
 mod render;
+mod secrets;
 mod selection;
 mod session;
 mod settings_ui;
 mod ssh;
 mod ssh_config;
+mod state;
 mod tabs;
 mod telnet;
 mod transport;
@@ -95,10 +97,20 @@ fn main() -> eframe::Result {
     }
     #[cfg(unix)]
     detach_from_shell();
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([830.0, 580.0]).with_title("VT520"),
-        ..Default::default()
-    };
+    // The same picture as the one embedded in the Windows executable, so the window, taskbar and
+    // title bar agree with Explorer (and other systems, which cannot embed it, get it too).
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("the icon is a PNG");
+    let mut viewport = eframe::egui::ViewportBuilder::default().with_inner_size([830.0, 580.0]).with_title("VT520").with_icon(icon);
+    // Where the window was when the app was last closed.
+    if let Some(w) = state::State::load(&app::config_dir().join("state.json")).window.filter(|w| w.is_sane()) {
+        // The screen may not be the one it was left on: bring the window onto this one.
+        let w = w.fitted(state::screen_bounds(), state::screen_scale());
+        viewport = viewport.with_inner_size([w.width, w.height]).with_position([w.x, w.y]);
+        if w.maximized {
+            viewport = viewport.with_maximized(true);
+        }
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native("VT520", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
 }
 

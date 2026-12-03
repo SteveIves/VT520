@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::profiles::Endpoint;
-use crate::settings_ui::{self, PrefsInfo};
+use crate::secrets::{self, OsStore};
+use crate::settings_ui::{self, PasswordAction, PasswordPanel, PrefsInfo};
 use eframe::egui::{Key, Modifiers};
 
 /// What the Profiles page is editing.
@@ -43,11 +44,31 @@ pub struct PageState {
     snapshot: Option<(EditTarget, Settings)>,
     /// The TrueType file last checked on the Preferences page, and why it cannot be used.
     font_check: (String, Option<String>),
+    /// What is being typed in the password box of the SSH profile being edited.
+    password_input: String,
+    /// Why the last attempt to save or clear a password failed.
+    password_error: Option<String>,
+    /// The profile whose remembered password was last confirmed to still be in the credential store
+    /// (a profiles file copied from another computer says "saved" without the password).
+    password_checked: Option<u64>,
+}
+
+impl PageState {
+    /// Back to the list, forgetting what an edit page was holding on to.
+    pub fn show_list(&mut self) {
+        self.page = Page::List;
+        self.snapshot = None;
+    }
+
+    /// The list page, with `selected` picked to begin with.
+    pub fn new(selected: Option<u64>) -> Self {
+        PageState { selected, ..PageState::default() }
+    }
 }
 
 impl Default for PageState {
     fn default() -> Self {
-        PageState { page: Page::List, selected: None, dialog: None, setup_menu: "main".into(), snapshot: None, font_check: (String::new(), None) }
+        PageState { page: Page::List, selected: None, dialog: None, setup_menu: "main".into(), snapshot: None, font_check: (String::new(), None), password_input: String::new(), password_error: None, password_checked: None }
     }
 }
 
@@ -62,6 +83,16 @@ impl Picker {
         let selected = prefer.filter(|&id| lib.profile(id).is_some()).or_else(|| lib.profiles.first().map(|p| p.id));
         Picker { selected, error: None }
     }
+}
+
+/// A question to the user: remember the password just typed to log in to this profile?
+pub struct PasswordOffer {
+    pub profile: u64,
+    pub password: String,
+    /// A password is already saved, and was not accepted.
+    pub replacing: bool,
+    /// The "Don't ask me again" box.
+    pub dont_ask: bool,
 }
 
 /// What the buttons above the list asked for.
@@ -133,14 +164,118 @@ impl App {
         }
     }
 
+    /// Look at the tabs that have just logged in: if the user typed a password to do it, offer to
+    /// remember it (unless the profile says not to ask).
+    pub(super) fn collect_password_offers(&mut self) {
+        for i in 0..self.sessions.len() {
+            if !self.sessions[i].connected() {
+                continue;
+            }
+            let Some(slot) = self.sessions[i].typed.take() else { continue };
+            let Some(password) = slot.lock().ok().and_then(|mut typed| typed.take()) else { continue };
+            let profile = self.sessions[i].profile;
+            if let Some(replacing) = self.lib.profile(profile).and_then(|p| p.offer_to_save()) {
+                self.offers.push(PasswordOffer { profile, password, replacing, dont_ask: false });
+            }
+        }
+    }
+
+    /// A login that went through a pop-up has finished. If the "Save password" box was ticked,
+    /// remember the password that was typed. (When that box was there and left empty, nothing more
+    /// is asked: the box was the offer.)
+    pub(super) fn remember_typed_password(&mut self, profile: u64, typed: &TypedPassword, save: bool) {
+        let typed = typed.lock().ok().and_then(|mut t| t.take());
+        let (true, Some(password)) = (save, typed) else { return };
+        let Some(p) = self.lib.profile_mut(profile) else { return };
+        match secrets::save_password(&OsStore, profile, &p.endpoint, &password) {
+            Ok(()) => {
+                p.password_saved = true;
+                self.save_profiles();
+            }
+            Err(e) => self.notice = Some(format!("could not save the password: {e}")),
+        }
+    }
+
+    /// The question "Save password?", with a "Don't ask me again" box that turns the offer off in the
+    /// profile's Preferences. (Used when the password was typed in the terminal, which has no room
+    /// for a box; a password typed in a pop-up gets the box there instead.)
+    pub(super) fn offer_window(&mut self, ctx: &egui::Context) {
+        let Some(name) = self.offers.first().map(|o| self.lib.profile(o.profile).map(|p| p.name.clone())) else { return };
+        let Some(name) = name else {
+            // The profile was deleted while the question was waiting.
+            self.offers.remove(0);
+            return;
+        };
+        let mut answer = None;
+        // Enter is Yes, the default; Escape is No.
+        if dialog::enter_pressed(ctx) {
+            answer = Some(true);
+        } else if dialog::escape_pressed(ctx) {
+            answer = Some(false);
+        }
+        let offer = &mut self.offers[0];
+        dialog::modal(ctx, "save-password", "Save password?", |ui| {
+            if offer.replacing {
+                ui.label(format!("The saved password for \"{name}\" was not accepted. Save the one you just typed instead?"));
+            } else {
+                ui.label(format!("Save the password for \"{name}\", so you are not asked for it next time?"));
+            }
+            ui.small(format!("It is kept in {}, not in the profile file.", secrets::store_name()));
+            ui.add_space(4.0);
+            ui.checkbox(&mut offer.dont_ask, "Don't ask me again");
+            dialog::buttons(ui, |ui| {
+                if dialog::default_button(ui, "Yes").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("No").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        let Some(yes) = answer else { return };
+        let offer = self.offers.remove(0);
+        let Some(p) = self.lib.profile_mut(offer.profile) else { return };
+        let mut changed = false;
+        let mut dont_ask = offer.dont_ask;
+        if yes {
+            match secrets::save_password(&OsStore, offer.profile, &p.endpoint, &offer.password) {
+                Ok(()) => {
+                    p.password_saved = true;
+                    changed = true;
+                }
+                Err(e) => {
+                    // Asking again every time would only repeat the failure.
+                    self.notice = Some(format!("could not save the password: {e}. The offer is off for this profile; turn it on in its Preferences."));
+                    dont_ask = true;
+                }
+            }
+        }
+        if dont_ask && p.prefs.offer_to_save_password {
+            p.prefs.offer_to_save_password = false;
+            changed = true;
+        }
+        if changed {
+            self.apply_prefs(EditTarget::Profile(offer.profile));
+            self.save_profiles();
+        }
+    }
+
     pub(super) fn delete_profile(&mut self, id: u64) {
+        if self.lib.profile(id).is_some_and(|p| p.password_saved) {
+            if let Err(e) = secrets::clear_password(&OsStore, id) {
+                self.notice = Some(format!("could not remove the saved password: {e}"));
+            }
+        }
+        // Whatever takes the deleted profile's place in the list is selected: the one that moves up
+        // into its row, or else the one above.
+        let at = self.lib.profiles.iter().position(|p| p.id == id);
         self.lib.remove(id);
+        if self.pages.selected == Some(id) {
+            self.pages.selected = at.and_then(|i| self.lib.profiles.get(i).or_else(|| i.checked_sub(1).and_then(|j| self.lib.profiles.get(j)))).map(|p| p.id);
+        }
         // Tabs opened from it stay open, no longer tied to anything.
         for s in self.sessions.iter_mut().filter(|s| s.profile == id) {
             s.profile = 0;
-        }
-        if self.pages.selected == Some(id) {
-            self.pages.selected = None;
         }
         if matches!(self.pages.page, Page::Edit(EditTarget::Profile(p), _) if p == id) {
             self.pages.page = Page::List;
@@ -157,21 +292,21 @@ impl App {
         ui.strong("Profiles");
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if ui.button("New\u{2026}").clicked() {
+            if dialog::default_button(ui, "New\u{2026}").clicked() {
                 action = Some(ListAction::New);
             }
             ui.add_enabled_ui(selected.is_some(), |ui| {
                 let id = selected.unwrap_or(0);
-                if ui.button("Edit\u{2026}").on_hover_text("Change what this profile connects to, its Set-Up and its Preferences").clicked() {
+                if dialog::default_button(ui, "Edit\u{2026}").on_hover_text("Change what this profile connects to, its Set-Up and its Preferences").clicked() {
                     action = Some(ListAction::Edit(id));
                 }
-                if ui.button("Rename\u{2026}").clicked() {
+                if dialog::default_button(ui, "Rename\u{2026}").clicked() {
                     action = Some(ListAction::Rename(id));
                 }
-                if ui.button("Copy").clicked() {
+                if dialog::default_button(ui, "Copy").clicked() {
                     action = Some(ListAction::Copy(id));
                 }
-                if ui.button("Delete").clicked() {
+                if dialog::default_button(ui, "Delete").clicked() {
                     action = Some(ListAction::Delete(id));
                 }
             });
@@ -187,31 +322,58 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(room).show(ui, |ui| {
             if self.lib.profiles.is_empty() {
                 ui.label("There are no profiles. Choose New to add one.");
-                return;
-            }
-            const COLUMNS: [f32; 3] = [0.0, 0.34, 0.5];
-            table_row(ui, false, &[(COLUMNS[0], "Name"), (COLUMNS[1], "Type"), (COLUMNS[2], "Connects to")], true, false);
-            for p in &self.lib.profiles {
-                let summary = p.endpoint.summary(&p.setup);
-                let cells = [(COLUMNS[0], p.name.as_str()), (COLUMNS[1], p.endpoint.kind().label()), (COLUMNS[2], summary.as_str())];
-                let r = table_row(ui, selected == Some(p.id), &cells, false, true);
-                if r.clicked() {
-                    selected = Some(p.id);
+            } else {
+                const COLUMNS: [f32; 3] = [0.0, 0.34, 0.5];
+                let users = crate::ssh::DefaultUser::load(&ssh_dir());
+                table_row(ui, false, &[(COLUMNS[0], "Name"), (COLUMNS[1], "Type"), (COLUMNS[2], "Connects to")], true, false);
+                for p in &self.lib.profiles {
+                    let summary = p.endpoint.summary(&p.setup, &|host| users.for_host(host));
+                    let cells = [(COLUMNS[0], p.name.as_str()), (COLUMNS[1], p.endpoint.kind().label()), (COLUMNS[2], summary.as_str())];
+                    let r = table_row(ui, selected == Some(p.id), &cells, false, true);
+                    if r.clicked() || r.secondary_clicked() {
+                        selected = Some(p.id);
+                    }
+                    if r.double_clicked() {
+                        action = Some(ListAction::Connect(p.id));
+                    }
+                    // Right-click: everything the buttons above do, for this profile.
+                    r.context_menu(|ui| {
+                        let id = p.id;
+                        menu_item(ui, "Connect", &mut action, ListAction::Connect(id));
+                        ui.separator();
+                        menu_item(ui, "Edit\u{2026}", &mut action, ListAction::Edit(id));
+                        menu_item(ui, "Rename\u{2026}", &mut action, ListAction::Rename(id));
+                        menu_item(ui, "Copy", &mut action, ListAction::Copy(id));
+                        menu_item(ui, "Delete", &mut action, ListAction::Delete(id));
+                        ui.separator();
+                        menu_item(ui, "New profile\u{2026}", &mut action, ListAction::New);
+                        ui.separator();
+                        menu_item(ui, "Default Set-Up\u{2026}", &mut action, ListAction::Defaults(Section::SetUp));
+                        menu_item(ui, "Default Preferences\u{2026}", &mut action, ListAction::Defaults(Section::Prefs));
+                    });
                 }
-                if r.double_clicked() {
-                    action = Some(ListAction::Connect(p.id));
-                }
             }
+            // Right-click below the rows: what does not need a profile.
+            let rest = (ui.clip_rect().bottom() - ui.cursor().top()).max(24.0);
+            let blank = ui.allocate_response(Vec2::new(ui.available_width(), rest), Sense::click());
+            blank.context_menu(|ui| {
+                menu_item(ui, "New profile\u{2026}", &mut action, ListAction::New);
+                ui.separator();
+                menu_item(ui, "Default Set-Up\u{2026}", &mut action, ListAction::Defaults(Section::SetUp));
+                menu_item(ui, "Default Preferences\u{2026}", &mut action, ListAction::Defaults(Section::Prefs));
+            });
         });
         ui.separator();
-        ui.horizontal(|ui| {
-            ui.label("Defaults for new profiles:");
-            if ui.button("Set-Up\u{2026}").clicked() {
-                action = Some(ListAction::Defaults(Section::SetUp));
-            }
-            if ui.button("Preferences\u{2026}").clicked() {
+        // Centred in a band of its own, against the right edge. The row runs right to left, so the
+        // last button comes first.
+        ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if dialog::default_button(ui, "Preferences\u{2026}").clicked() {
                 action = Some(ListAction::Defaults(Section::Prefs));
             }
+            if dialog::default_button(ui, "Set-Up\u{2026}").clicked() {
+                action = Some(ListAction::Defaults(Section::SetUp));
+            }
+            ui.label("Defaults for new profiles:");
         });
         self.pages.selected = selected;
         let ctx = ui.ctx().clone();
@@ -228,6 +390,15 @@ impl App {
             }
             Some(ListAction::Copy(id)) => {
                 if let Some(new) = self.lib.duplicate(id) {
+                    if self.lib.profile(new).is_some_and(|p| p.password_saved) {
+                        if let Err(e) = secrets::copy_password(&OsStore, id, new) {
+                            // The copy asks for the password instead.
+                            self.notice = Some(format!("could not copy the saved password: {e}"));
+                            if let Some(p) = self.lib.profile_mut(new) {
+                                p.password_saved = false;
+                            }
+                        }
+                    }
                     self.pages.selected = Some(new);
                     self.save_profiles();
                 }
@@ -261,7 +432,8 @@ impl App {
         let mut next = section;
         let mut back = false;
         ui.horizontal(|ui| {
-            if ui.button("\u{2190} Profiles").clicked() {
+            // The way out of the page (changes are already applied), so it is drawn as the main button.
+            if dialog::default_button(ui, "\u{2190} Profiles").clicked() {
                 back = true;
             }
             ui.strong(&name);
@@ -293,9 +465,39 @@ impl App {
             match (section, target) {
                 (Section::Details, EditTarget::Profile(id)) => {
                     if let Some(p) = lib.profile_mut(id) {
-                        let out = settings_ui::details_page(ui, cat, &mut p.endpoint, &mut p.setup);
-                        endpoint_changed = out.endpoint;
+                        // Another computer's profiles file can say a password is saved when it is not.
+                        if pages.password_checked != Some(id) {
+                            pages.password_checked = Some(id);
+                            pages.password_input.clear();
+                            pages.password_error = None;
+                            if p.password_saved && !secrets::has_password(&OsStore, id) {
+                                p.password_saved = false;
+                                endpoint_changed = true;
+                            }
+                        }
+                        let panel = PasswordPanel { saved: p.password_saved, input: &mut pages.password_input, error: pages.password_error.as_deref() };
+                        let out = settings_ui::details_page(ui, cat, &mut p.endpoint, &mut p.setup, Some(panel));
+                        endpoint_changed |= out.endpoint;
                         setup_changed = out.setup;
+                        match out.password {
+                            Some(PasswordAction::Save(pw)) => match secrets::save_password(&OsStore, id, &p.endpoint, &pw) {
+                                Ok(()) => {
+                                    p.password_saved = true;
+                                    pages.password_error = None;
+                                    endpoint_changed = true;
+                                }
+                                Err(e) => pages.password_error = Some(format!("The password was not saved: {e}")),
+                            },
+                            Some(PasswordAction::Clear) => match secrets::clear_password(&OsStore, id) {
+                                Ok(()) => {
+                                    p.password_saved = false;
+                                    pages.password_error = None;
+                                    endpoint_changed = true;
+                                }
+                                Err(e) => pages.password_error = Some(format!("The password was not removed: {e}")),
+                            },
+                            None => {}
+                        }
                     }
                 }
                 (Section::Details, EditTarget::Defaults) => {}
@@ -472,6 +674,7 @@ impl App {
                 d.selected = Some(ids[i]);
             }
         }
+        let offer = self.pending.as_ref().and_then(|p| self.lib.profile(p.profile)).and_then(|p| p.offer_to_save());
         let mut connect = enter && d.selected.is_some();
         let mut cancel = escape;
         let mut manage = false;
@@ -483,8 +686,9 @@ impl App {
                     ui.label("There are no profiles yet. Choose Manage to add one.");
                 } else {
                     egui::ScrollArea::vertical().max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
+                        let users = crate::ssh::DefaultUser::load(&ssh_dir());
                         for p in &self.lib.profiles {
-                            let summary = p.endpoint.summary(&p.setup);
+                            let summary = p.endpoint.summary(&p.setup, &|host| users.for_host(host));
                             let r = table_row(ui, d.selected == Some(p.id), &[(0.0, p.name.as_str()), (0.45, summary.as_str())], false, true);
                             if r.clicked() {
                                 d.selected = Some(p.id);
@@ -502,7 +706,7 @@ impl App {
                 ui.colored_label(egui::Color32::LIGHT_RED, e);
             }
             if let Some(p) = self.pending.as_mut() {
-                panel = pending_panel(ui, p);
+                panel = pending_panel(ui, p, offer);
             } else {
                 // On screen: Cancel, Manage, Connect.
                 dialog::buttons(ui, |ui| {
@@ -535,6 +739,14 @@ impl App {
             self.picker = None;
             self.pending = None;
         }
+    }
+}
+
+/// One entry of a right-click menu: choosing it asks for `value` and closes the menu.
+fn menu_item(ui: &mut egui::Ui, label: &str, action: &mut Option<ListAction>, value: ListAction) {
+    if ui.button(label).clicked() {
+        *action = Some(value);
+        ui.close();
     }
 }
 

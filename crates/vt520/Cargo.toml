@@ -18,6 +18,10 @@ vt520-keyboard = { path = "../vt520-keyboard" }
 vt520-setup = { path = "../vt520-setup" }
 russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "net", "sync", "io-util"] }
+keyring = "4.2.0"
+
+[build-dependencies]
+winresource = "0.1"
 
 [dev-dependencies]
 rand = "0.10"

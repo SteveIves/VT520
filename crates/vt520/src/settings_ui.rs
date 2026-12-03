@@ -202,6 +202,9 @@ pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> boo
         ui.checkbox(&mut prefs.ssh_prompts_in_terminal, "Ask for SSH passwords and host keys in the terminal");
         ui.small("Like PuTTY: the tab opens at once and the prompts appear in it. Otherwise a dialog asks. Escape or Ctrl+C cancels a prompt.");
         ui.separator();
+        ui.checkbox(&mut prefs.offer_to_save_password, "Offer to save an SSH password after I type one at a prompt");
+        ui.small("The offer has a \"Don't ask me again\" box, which turns this off for the profile. Saved passwords are kept in the system credential store.");
+        ui.separator();
         ui.checkbox(&mut prefs.trace, "Log host traffic (from the next time it is opened)");
         ui.small(format!("Written to {}", info.trace_path));
         ui.separator();
@@ -216,11 +219,29 @@ pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> boo
 pub struct DetailsOutcome {
     pub endpoint: bool,
     pub setup: bool,
+    /// The user pressed Save or Clear next to the password.
+    pub password: Option<PasswordAction>,
+}
+
+pub enum PasswordAction {
+    /// Remember this password.
+    Save(String),
+    Clear,
+}
+
+/// The state of the "remember password" row of an SSH profile.
+pub struct PasswordPanel<'a> {
+    /// A password is remembered in the system credential store.
+    pub saved: bool,
+    /// What is being typed (kept by the caller so it survives between frames).
+    pub input: &'a mut String,
+    /// Why the last Save or Clear did not work.
+    pub error: Option<&'a str>,
 }
 
 /// A profile's details: what it connects to, and for a serial port the line settings, which are
 /// the same values as the Set-Up Communications page.
-pub fn details_page(ui: &mut egui::Ui, cat: &Catalogue, endpoint: &mut Endpoint, setup: &mut Settings) -> DetailsOutcome {
+pub fn details_page(ui: &mut egui::Ui, cat: &Catalogue, endpoint: &mut Endpoint, setup: &mut Settings, password: Option<PasswordPanel<'_>>) -> DetailsOutcome {
     let mut out = DetailsOutcome::default();
     let before = endpoint.clone();
     ui.strong(format!("{} profile", endpoint.kind().label()));
@@ -258,6 +279,10 @@ pub fn details_page(ui: &mut egui::Ui, cat: &Catalogue, endpoint: &mut Endpoint,
         }
     });
     out.endpoint = *endpoint != before;
+    if let (Endpoint::Ssh { .. }, Some(panel)) = (&*endpoint, password) {
+        ui.add_space(8.0);
+        out.password = password_row(ui, panel);
+    }
     if matches!(endpoint, Endpoint::Serial { .. }) {
         ui.add_space(8.0);
         ui.strong("Line settings");
@@ -273,6 +298,31 @@ pub fn details_page(ui: &mut egui::Ui, cat: &Catalogue, endpoint: &mut Endpoint,
         ui.colored_label(egui::Color32::LIGHT_YELLOW, format!("To connect: {e}"));
     }
     out
+}
+
+/// Remember or forget the password for an SSH profile.
+fn password_row(ui: &mut egui::Ui, panel: PasswordPanel<'_>) -> Option<PasswordAction> {
+    let mut action = None;
+    ui.strong("Password");
+    ui.horizontal(|ui| {
+        let hint = if panel.saved { "saved: type to replace it" } else { "none saved" };
+        ui.add(egui::TextEdit::singleline(panel.input).password(true).desired_width(200.0).hint_text(hint));
+        if ui.add_enabled(!panel.input.is_empty(), egui::Button::new("Save")).clicked() {
+            action = Some(PasswordAction::Save(std::mem::take(panel.input)));
+        }
+        if ui.add_enabled(panel.saved, egui::Button::new("Clear")).on_hover_text("Forget the saved password").clicked() {
+            action = Some(PasswordAction::Clear);
+        }
+    });
+    if let Some(e) = panel.error {
+        ui.colored_label(egui::Color32::LIGHT_RED, e);
+    }
+    ui.small(format!(
+        "Kept in {}, not in the profile file, and only sent to this user, host and port. \
+         Keys and the ssh-agent are tried first, so it is only used if the host does not accept them.",
+        crate::secrets::store_name()
+    ));
+    action
 }
 
 /// The host and port rows shared by SSH and Telnet.

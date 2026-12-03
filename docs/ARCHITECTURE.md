@@ -22,6 +22,22 @@ edited. A serial line's speed, word size, parity and stop bits are the Set-Up Co
 (`serial_line`), not separate profile fields; mark and space parity and a separate receive speed have no
 equivalent in the serial driver and are not used.
 
+`state.rs` keeps `state.json`: the window geometry (tracked every frame, written in `on_exit`; the position is
+dropped if it would be off every monitor, checked on Windows only) and the last profile connected, written as
+soon as it is used. The profiles list starts with that profile selected.
+
+Remembered SSH passwords (`secrets.rs`) live in the system credential store through the `keyring` crate (Windows
+Credential Manager, macOS Keychain, Linux Secret Service), never in `profiles.json`, which only has a
+`password_saved` flag. A secret is keyed by profile id and stores the user, host and port it was saved for, and
+is only returned for those. The SSH login tries agent and key files first, then the remembered password once
+(never repeated, so a stale one cannot lock an account), then asks. The lookup runs on the connection thread.
+A password the user typed that got them in is left in `Interaction::typed`; the app then asks whether to remember
+it (`PasswordOffer`), unless the profile's Preferences have `offer_to_save_password` off (new profiles inherit it from the default
+Preferences; the "Don't ask me again" box turns it off), and a stale saved one is offered for replacement the
+same way.
+Only the Windows store has been run (`cargo test -p vt520 os_store -- --ignored`); the macOS and Linux builds
+are untested.
+
 Compatibility testing: esctest (GPL-2.0, run against the emulator through a pty; not copied in),
 vttest, and golden tests from the manual's examples. Where esctest's xterm expectations differ from
 the VT520 manual, the manual wins.
