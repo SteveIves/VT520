@@ -1,0 +1,44 @@
+# Architecture
+
+- `vt520-setup`: Set-Up feature catalogue (data) and, later, the settings store.
+- `vt520-core`: headless terminal. Bytes in; screen snapshot and reply bytes out. No I/O.
+- `vt520-keyboard`: PC key events to VT520 sequences.
+- `vt520`: tabbed GUI (planned: egui), one terminal per tab, transports behind a trait
+  (SSH, Telnet, serial, local ConPTY).
+  SSH is the built-in russh client (`ssh.rs`, `ssh_config.rs`). It shares OpenSSH's `~/.ssh` folder:
+  `known_hosts` (read, and added to when the user accepts a host key), `config` (Host aliases, HostName,
+  User, Port, IdentityFile; no Match/Include/ProxyJump) and the private keys. Login tries the ssh-agent,
+  the keys, keyboard-interactive and password. Anything that needs the user is sent to the connect
+  dialog as a question.
+
+Compatibility testing: esctest (GPL-2.0, run against the emulator through a pty; not copied in),
+vttest, and golden tests from the manual's examples. Where esctest's xterm expectations differ from
+the VT520 manual, the manual wins.
+
+Known deviation from the manual, because real hosts need it: ECH (erase character) works in VT200
+mode (level 2) and above, although the manual lists it as level 4 only. OpenVMS puts a VT500 into VT200
+mode with DECSCL 62 and its menu code then erases pop-ups with ECH; ignoring it left old menus on screen.
+
+## Status of vt520-core (first cut)
+Implemented: DEC state-machine parser (7/8-bit, C1), single/double-width/height line attributes
+(cursor limits only, no rendering), pages (24x3, 25x2, 36x2, else 1), margins incl. DECLRMM,
+cursor movement, IND/RI/NEL/DECBI/DECFI, ED/EL/DECSED/DECSEL, ECH, ICH/DCH/IL/DL, DECIC/DECDC, SU/SD,
+tabs, SGR (mono), SCS/GL/GR/SS, DECSC/DECRC, DECSTR/RIS, DECALN, DECFRA/DECERA/DECSERA/DECCRA, REP,
+DA1/DA2/DA3, DSR/CPR/DECXCPR, DECRQM/DECRPM, DECRQSS, DECSCL, DECSLPP, DECSCPP/DECCOLM, VT52 mode.
+
+Not yet: DRCS/DECDLD, DECUDK/DECPFK, NRCS sets, DECRQCRA, DECCARA/DECRARA/DECSACE, DECRQPSR/DECCIR/DECTABSR,
+page commands (NP/PP/PPA/PPR/PPB), status line (DECSASD/DECSSDT), ISO guarded areas, printer, OSC titles,
+transmit side (keyboard), flow control, sessions.
+
+## Caveat on the tests
+`crates/vt520-core/tests/behaviour.rs` encodes expectations taken from the manual and from general VT knowledge.
+Passing them shows internal consistency, not conformance to real hardware. Items marked `TODO(verify)` in the
+source are guesses to be checked against the manual or a reference.
+
+## esctest
+Wired up through `crates/vt520-testhost` and `tools/esctest/`. See docs/ESCTEST.md for results (431 of 548 pass;
+the rest are xterm-only features or manual-vs-xterm disagreements) and how to run it.
+
+## Added since the first cut
+DECRQCRA, ISO guarded areas (SPA/EPA), more DSR reports (keyboard, macro space, data integrity, extended CPR),
+conformance-level gating, DECSCL hard reset, DECLRMM line-attribute rules.

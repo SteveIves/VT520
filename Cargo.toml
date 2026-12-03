@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/vt520-core", "crates/vt520-keyboard", "crates/vt520-setup", "crates/vt520", "crates/vt520-testhost"]
+
+[workspace.package]
+# Major and minor version numbers are changed by hand here; the build number is counted by
+# crates/vt520/build.rs. (The third number below is not used.)
+version = "0.9.0"
+edition = "2024"
+license = "BSD-2-Clause"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+serde_json = "1"

@@ -1,0 +1,1251 @@
+# VT520 Set-Up feature catalogue.
+# Source: EK-VT520-RM Table 2-10 (pp. 2-61..2-65), read from page images.
+# `choices` lists are still to be filled in from the Set-Up figures; see docs/SETUP_DATA.md.
+# scope: vt = in scope; ascii = WYSE/TVI/ADDS emulation (deferred); color525 = VT525 colour (out of scope).
+# default: true/false for bool, otherwise the manual's wording. Absent = the manual gives none.
+
+[[setting]]
+id = "clear_display"
+menu = "actions"
+label = "Clear display"
+kind = "action"
+host = ["ED"]
+scope = "vt"
+
+[[setting]]
+id = "clear_communications"
+menu = "actions"
+label = "Clear communications"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "reset_session"
+menu = "actions"
+label = "Reset this session"
+kind = "action"
+host = ["DECSTR", "RIS"]
+scope = "vt"
+
+[[setting]]
+id = "restore_factory_defaults"
+menu = "actions"
+label = "Restore factory defaults"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "clock"
+menu = "actions"
+label = "Clock"
+kind = "action"
+host = ["DECLTOD"]
+scope = "vt"
+
+[[setting]]
+id = "calculator"
+menu = "actions"
+label = "Calculator"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "show_character_sets"
+menu = "actions"
+label = "Show character sets"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "banner_message"
+menu = "actions"
+label = "Banner message"
+kind = "text"
+host = ["DECLBAN"]
+scope = "vt"
+
+[[setting]]
+id = "select_session"
+menu = "session"
+label = "Select session"
+kind = "enum"
+choices = ["S1", "S2", "S3", "S4"]
+scope = "vt"
+
+[[setting]]
+id = "session_name"
+menu = "session"
+label = "Session name"
+kind = "text"
+host = ["DECSWT", "DECSIN"]
+scope = "vt"
+
+[[setting]]
+id = "pages_per_session"
+menu = "session"
+label = "Pages per session"
+kind = "enum"
+default = "3"
+host = ["DECSPMA"]
+choices = ["1", "2", "3", "4", "5", "6", "custom"]
+note = "Dialog (Figure 2-6) per session S1-S4 in 25-line pages; 'custom' = typed number up to the shown maximum. Default S1=3,S2=3, S3/S4 disabled (0). Single session max 8 pages."
+scope = "vt"
+
+[[setting]]
+id = "save_settings_for_all"
+menu = "session"
+label = "Save settings for all"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "restore_settings_for_all"
+menu = "session"
+label = "Restore settings for all"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "copy_settings_from"
+menu = "session"
+label = "Copy settings from"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "update_session"
+menu = "session"
+label = "Update session"
+kind = "action"
+default = "when available"
+host = ["DECUS"]
+scope = "vt"
+
+[[setting]]
+id = "lines_per_screen"
+menu = "display"
+label = "Lines per screen"
+kind = "enum"
+choices = ["26", "42", "53"]
+default = "26"
+host = ["DECSNLS"]
+note = "DECSNLS: 26, 42 or 53 lines per screen (25/41/52 data lines plus a status line, or 26/42/53 without). Table 2-10's default '24, 25 or 26' is model dependent; 26 is used here. Refresh-rate and overscan combinations (DECSNLS text) are not modelled."
+scope = "vt"
+
+[[setting]]
+id = "auto_resize"
+menu = "display"
+label = "Auto resize"
+kind = "bool"
+default = false
+host = ["DECARSM"]
+scope = "vt"
+parent = "lines_per_screen"
+
+[[setting]]
+id = "lines_per_page"
+menu = "display"
+label = "Lines per page"
+kind = "enum"
+default = "24 lines x 3 pages"
+host = ["DECSLPP"]
+choices = ["24 lines x 3 pages", "25 lines x 2 pages", "36 lines x 2 pages", "42 lines x 1 page", "48 lines x 1 page", "50 lines x 1 page", "72 lines x 1 page"]
+note = "Choices are from Figure 2-7 (firmware label 'Save lines off top'). DECSLPP (ch.5) accepts 24,25,36,41,42,48,52,53,72; Table 2-4 also lists 43. Reconcile."
+scope = "vt"
+
+[[setting]]
+id = "review_previous_lines"
+menu = "display"
+label = "Review previous lines"
+kind = "bool"
+default = false
+host = ["DECRPL"]
+scope = "vt"
+parent = "lines_per_page"
+
+[[setting]]
+id = "columns_per_page"
+menu = "display"
+label = "Columns per page"
+kind = "enum"
+default = "80 columns"
+host = ["DECCOLM"]
+choices = ["80 columns", "132 columns"]
+scope = "vt"
+
+[[setting]]
+id = "clear_on_change"
+menu = "display"
+label = "Clear on change"
+kind = "bool"
+default = true
+host = ["DECNCSM"]
+scope = "vt"
+parent = "columns_per_page"
+
+[[setting]]
+id = "status_display"
+menu = "display"
+label = "Status display"
+kind = "enum"
+default = "local status"
+host = ["DECSSDT"]
+choices = ["none", "local status", "host writable"]
+note = "DECSSDT: 0 none, 1 indicator (local) status line, 2 host-writable."
+scope = "vt"
+
+[[setting]]
+id = "scrolling_mode"
+menu = "display"
+label = "Scrolling mode"
+kind = "enum"
+default = "jump"
+host = ["DECSCLM", "DECSSCLS"]
+choices = ["slow smooth", "fast smooth", "jump"]
+note = "Section 2.8.6: slow smooth ~9 lines/s, fast smooth ~18 lines/s, jump. DECSSCLS calls these Smooth 2 / Smooth 4 / Jump."
+scope = "vt"
+
+[[setting]]
+id = "screen_background"
+menu = "display"
+label = "Screen background"
+kind = "enum"
+default = "dark"
+host = ["DECSCNM"]
+choices = ["dark", "light"]
+scope = "vt"
+
+[[setting]]
+id = "cursor_display"
+menu = "display"
+label = "Cursor display"
+kind = "enum"
+default = "block"
+host = ["DECSCUSR"]
+choices = ["block", "underline"]
+scope = "vt"
+
+[[setting]]
+id = "cursor_blink"
+menu = "display"
+label = "Blink"
+kind = "bool"
+default = true
+scope = "vt"
+parent = "cursor_display"
+
+[[setting]]
+id = "enable_cursor"
+menu = "display"
+label = "Enable cursor"
+kind = "bool"
+default = true
+host = ["DECTCEM"]
+scope = "vt"
+parent = "cursor_display"
+
+[[setting]]
+id = "cursor_coupling"
+menu = "display"
+label = "Cursor coupling"
+kind = "group"
+scope = "vt"
+
+[[setting]]
+id = "vertical_coupling"
+menu = "display"
+label = "Vertical coupling"
+kind = "bool"
+default = true
+host = ["DECVCCM"]
+scope = "vt"
+parent = "cursor_coupling"
+
+[[setting]]
+id = "page_coupling"
+menu = "display"
+label = "Page coupling"
+kind = "bool"
+default = true
+host = ["DECPCCM"]
+scope = "vt"
+parent = "cursor_coupling"
+
+[[setting]]
+id = "cursor_direction"
+menu = "display"
+label = "Cursor direction"
+kind = "enum"
+default = "left to right"
+host = ["DECRLM"]
+choices = ["left to right", "right to left"]
+note = "Right to left only selectable with a Hebrew keyboard."
+scope = "vt"
+
+[[setting]]
+id = "copy_direction"
+menu = "display"
+label = "Copy direction"
+kind = "enum"
+default = "left to right"
+host = ["DECRLCM"]
+choices = ["left to right", "right to left"]
+note = "Right to left only selectable with a Hebrew keyboard."
+scope = "vt"
+
+[[setting]]
+id = "zero"
+menu = "display"
+label = "Zero"
+kind = "enum"
+default = "oval"
+host = ["DECSZS"]
+choices = ["oval", "slashed", "dotted"]
+note = "Table 2-10 shows '0'; DECSZS says 1 = oval zero (default), 2 = slashed, 3 = dotted."
+scope = "vt"
+
+[[setting]]
+id = "auto_wrap"
+menu = "display"
+label = "Auto wrap"
+kind = "bool"
+default = false
+host = ["DECAWM"]
+scope = "vt"
+
+[[setting]]
+id = "new_line_mode"
+menu = "display"
+label = "New line mode"
+kind = "bool"
+default = false
+host = ["LNM"]
+scope = "vt"
+
+[[setting]]
+id = "lock_user_preferences"
+menu = "display"
+label = "Lock user preferences"
+kind = "bool"
+default = false
+scope = "vt"
+
+[[setting]]
+id = "show_control_characters"
+menu = "display"
+label = "Show control characters"
+kind = "bool"
+default = false
+host = ["CRM"]
+scope = "vt"
+
+[[setting]]
+id = "crt_saver"
+menu = "display"
+label = "CRT saver"
+kind = "enum"
+choices = ["Never", "5 minutes", "15 minutes", "30 minutes", "60 minutes"]
+default = "15 minutes"
+host = ["DECCRTSM"]
+note = "DECCRTST: 0 never, 5, 15, 30 or 60 minutes. DECCRTSM set = 15 minutes, reset = never."
+scope = "vt"
+
+[[setting]]
+id = "host_wake_up"
+menu = "display"
+label = "Host wake-up"
+kind = "bool"
+default = true
+host = ["DECHWUM"]
+scope = "vt"
+parent = "crt_saver"
+
+[[setting]]
+id = "energy_saver"
+menu = "display"
+label = "Energy saver"
+kind = "enum"
+choices = ["Never", "5 minutes", "15 minutes", "30 minutes"]
+default = "15 minutes"
+host = ["DECEST"]
+note = "DECSEST: 0 never, 5, 15 or 30 minutes. Dimmed when CRT saver = Never."
+scope = "vt"
+
+[[setting]]
+id = "overscan"
+menu = "display"
+label = "Overscan"
+kind = "bool"
+default = false
+host = ["DECOSCNM"]
+scope = "vt"
+
+[[setting]]
+id = "framed_windows"
+menu = "display"
+label = "Framed windows"
+kind = "bool"
+default = false
+scope = "vt"
+
+[[setting]]
+id = "screen_alignment"
+menu = "display"
+label = "Screen alignment"
+kind = "action"
+host = ["DECALN"]
+scope = "vt"
+
+[[setting]]
+id = "assign_colors"
+menu = "color"
+label = "Assign colors"
+kind = "dialog"
+host = ["DECAC", "DECCTR"]
+scope = "color525"
+
+[[setting]]
+id = "alternate_text_colors"
+menu = "color"
+label = "Alternate text colors"
+kind = "dialog"
+host = ["DECATC"]
+scope = "color525"
+
+[[setting]]
+id = "define_colors"
+menu = "color"
+label = "Define colors"
+kind = "dialog"
+host = ["DECRSTS"]
+scope = "color525"
+
+[[setting]]
+id = "select_color_map"
+menu = "color"
+label = "Select color map"
+kind = "enum"
+default = "ANSI SGR color"
+host = ["DECSTGLT", "SGR"]
+scope = "color525"
+
+[[setting]]
+id = "ascii_color_mode"
+menu = "color"
+label = "ASCII color mode"
+kind = "enum"
+default = "color"
+scope = "color525"
+
+[[setting]]
+id = "blink_and_bold_style"
+menu = "color"
+label = "Blink and Bold style"
+kind = "enum"
+default = "foreground"
+host = ["DECBBSM"]
+scope = "color525"
+
+[[setting]]
+id = "erase_color"
+menu = "color"
+label = "Erase color"
+kind = "enum"
+default = "text background"
+host = ["DECECM"]
+scope = "color525"
+
+[[setting]]
+id = "reverse_and_blank_attributes"
+menu = "color"
+label = "Reverse and Blank attributes"
+kind = "enum"
+scope = "color525"
+
+[[setting]]
+id = "intensity_attributes"
+menu = "color"
+label = "Intensity attributes"
+kind = "bool"
+default = true
+scope = "color525"
+
+[[setting]]
+id = "emulation_mode"
+menu = "terminal_type"
+label = "Emulation mode"
+kind = "enum"
+choices = ["VT520", "VT100", "VT52"]
+default = "VT520"
+host = ["DECTME"]
+note = "Table 5-7 lists 14 modes. Only the VT modes are in scope; VT PCTerm, SCO Console and the WYSE/TVI/ADDS modes are not supported."
+scope = "vt"
+
+[[setting]]
+id = "terminal_id_to_host"
+menu = "terminal_type"
+label = "Terminal ID to host"
+kind = "enum"
+default = "VT520"
+host = ["DECTID"]
+choices = ["VT100", "VT101", "VT102", "VT220", "VT320", "VT420", "VT520"]
+scope = "vt"
+
+[[setting]]
+id = "vt_default_char_set"
+menu = "terminal_type"
+label = "VT default char set"
+kind = "enum"
+default = "ISO Latin-1"
+host = ["SCS"]
+choices = ["ISO Latin-1", "DEC Multinational"]
+note = "North American terminal offers only ISO Latin-1 and DEC Multinational; other models offer more."
+scope = "vt"
+
+[[setting]]
+id = "pcterm_character_set"
+menu = "terminal_type"
+label = "PCTerm character set"
+kind = "enum"
+choices = ["PC International (437)", "PC Multilingual (850)", "PC Slavic (852)", "PC Greek (210)", "PC Spanish (220)", "PC Turkish (857)", "PC Portuguese (860)", "PC Hebrew (862)", "PC French/Canadian (863)", "PC Danish/Norwegian (865)", "PC Cyrillic (866)", "DEC Supplemental", "ISO Latin-1", "VT character set"]
+default = "PC International (437)"
+host = ["DECPCTERM"]
+note = "DECPCTERM Ps2 list. PCTerm mode itself is not supported, so this setting has no effect yet."
+scope = "vt"
+
+[[setting]]
+id = "nrcs_7bit"
+menu = "terminal_type"
+label = "7-bit NRCS characters"
+kind = "bool"
+default = false
+host = ["DECNRCM"]
+scope = "vt"
+
+[[setting]]
+id = "transmit_7bit_controls"
+menu = "terminal_type"
+label = "Transmit 7-bit controls"
+kind = "bool"
+default = true
+host = ["S7C1T"]
+scope = "vt"
+
+[[setting]]
+id = "ascii_data_lines"
+menu = "ascii"
+label = "Data lines"
+kind = "enum"
+default = "24 lines"
+scope = "ascii"
+
+[[setting]]
+id = "ascii_pages"
+menu = "ascii"
+label = "Pages"
+kind = "enum"
+default = "1 x lines"
+scope = "ascii"
+
+[[setting]]
+id = "ascii_attribute"
+menu = "ascii"
+label = "Attribute"
+kind = "enum"
+default = "char"
+scope = "ascii"
+
+[[setting]]
+id = "ascii_wp_blank"
+menu = "ascii"
+label = "Write protect attributes: Blank"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_wp_underline"
+menu = "ascii"
+label = "Write protect attributes: Underline"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_wp_reverse"
+menu = "ascii"
+label = "Write protect attributes: Reverse"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_wp_blink"
+menu = "ascii"
+label = "Write protect attributes: Blink"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_wp_dim"
+menu = "ascii"
+label = "Write protect attributes: Dim"
+kind = "bool"
+default = true
+scope = "ascii"
+
+[[setting]]
+id = "ascii_page_edit"
+menu = "ascii"
+label = "Page edit"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_received_cr"
+menu = "ascii"
+label = "Received CR"
+kind = "enum"
+scope = "ascii"
+
+[[setting]]
+id = "ascii_recognize_del"
+menu = "ascii"
+label = "Recognize DEL"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_enhance"
+menu = "ascii"
+label = "Enhance"
+kind = "bool"
+default = true
+scope = "ascii"
+
+[[setting]]
+id = "ascii_autoscroll"
+menu = "ascii"
+label = "Autoscroll"
+kind = "bool"
+default = true
+scope = "ascii"
+
+[[setting]]
+id = "ascii_autopage"
+menu = "ascii"
+label = "Autopage"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_send_ack"
+menu = "ascii"
+label = "Send ACK"
+kind = "bool"
+default = true
+scope = "ascii"
+
+[[setting]]
+id = "ascii_answerback_mode"
+menu = "ascii"
+label = "Answerback mode"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_tvi_page_flip"
+menu = "ascii"
+label = "TVI page-flip"
+kind = "bool"
+default = true
+scope = "ascii"
+
+[[setting]]
+id = "ascii_font_load"
+menu = "ascii"
+label = "Font load"
+kind = "bool"
+default = false
+scope = "ascii"
+
+[[setting]]
+id = "ascii_block_mode"
+menu = "ascii"
+label = "Block mode"
+kind = "enum"
+default = "conversation"
+scope = "ascii"
+
+[[setting]]
+id = "ascii_block_end"
+menu = "ascii"
+label = "Block end"
+kind = "enum"
+default = "US/CR"
+scope = "ascii"
+
+[[setting]]
+id = "vt_keyboard_language"
+menu = "keyboard"
+label = "VT Keyboard language"
+kind = "enum"
+choices = ["Austrian/German", "Belgian/French", "British", "Canadian-French/English", "Czech", "Danish", "Dutch", "Finnish", "Flemish", "Greek", "Hebrew", "Hungarian", "Italian", "North American", "Norwegian", "Polish", "Portuguese", "Romanian", "Russian", "SCS", "Slovak", "Spanish", "Swedish", "Swiss-French", "Swiss-German", "Turkish F", "Turkish Q"]
+default = "North American"
+host = ["DECKBD"]
+note = "Table 8-7."
+scope = "vt"
+
+[[setting]]
+id = "pc_keyboard_language"
+menu = "keyboard"
+label = "PC Keyboard language"
+kind = "enum"
+choices = ["Belgian", "British", "Czech", "Danish", "Dutch", "Finnish", "French", "French-Canadian", "German", "Greek", "Hebrew", "Hungarian", "Italian", "Latin American", "North American", "Norwegian", "Polish", "Portuguese", "Romanian", "Russian", "SCS", "Slovak", "Spanish", "Swedish", "Swiss-French", "Swiss-German", "Turkish"]
+default = "North American"
+host = ["DECKBD"]
+note = "Table 8-8."
+scope = "vt"
+
+[[setting]]
+id = "define_key"
+menu = "keyboard"
+label = "Define key"
+kind = "dialog"
+host = ["DECPFK", "DECPAK", "DECUDK", "DECNUMLK", "DECCAPSLK", "DECKLHIM", "DECLL"]
+scope = "vt"
+
+[[setting]]
+id = "save_key_definitions"
+menu = "keyboard"
+label = "Save key definitions"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "recall_key_definitions"
+menu = "keyboard"
+label = "Recall key definitions"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "lock_key_definitions"
+menu = "keyboard"
+label = "Lock key definitions"
+kind = "bool"
+default = false
+host = ["DECPKA"]
+scope = "vt"
+
+[[setting]]
+id = "caps_lock_function"
+menu = "keyboard"
+label = "Caps lock function"
+kind = "enum"
+default = "Caps Lock"
+host = ["DECSLCK"]
+choices = ["Caps Lock", "Shift Lock", "Reverse Lock"]
+scope = "vt"
+
+[[setting]]
+id = "keyclick_volume"
+menu = "keyboard"
+label = "Keyclick volume"
+kind = "enum"
+default = "high"
+host = ["DECSKCV"]
+choices = ["off", "low", "high"]
+note = "DECSKCV maps 1=off, 2-4=low, 5-8/0=high. Table 2-7 names this DECKCV; Table 2-10 DECSKCV."
+scope = "vt"
+
+[[setting]]
+id = "warning_bell_volume"
+menu = "keyboard"
+label = "Warning bell volume"
+kind = "enum"
+default = "high"
+host = ["DECSWBV"]
+choices = ["off", "low", "high"]
+scope = "vt"
+
+[[setting]]
+id = "suppress_repeated_warnings"
+menu = "keyboard"
+label = "Suppress repeated warnings"
+kind = "bool"
+scope = "vt"
+parent = "warning_bell_volume"
+
+[[setting]]
+id = "margin_bell_volume"
+menu = "keyboard"
+label = "Margin bell volume"
+kind = "enum"
+default = "off"
+host = ["DECSMBV"]
+choices = ["off", "low", "high"]
+scope = "vt"
+
+[[setting]]
+id = "keyboard_encoding"
+menu = "keyboard"
+label = "Keyboard encoding"
+kind = "enum"
+default = "Character (ASCII)"
+host = ["DECPCTERM"]
+choices = ["Character (ASCII)", "Scancode", "Key position"]
+scope = "vt"
+
+[[setting]]
+id = "auto_repeat"
+menu = "keyboard"
+label = "Auto repeat"
+kind = "enum"
+default = "Fast (30/sec)"
+host = ["DECARM"]
+choices = ["Fast (30/sec)", "Slow (10/sec)", "Off"]
+scope = "vt"
+
+[[setting]]
+id = "data_processing_keys"
+menu = "keyboard"
+label = "Data processing keys"
+kind = "bool"
+default = false
+host = ["DECBUM"]
+scope = "vt"
+
+[[setting]]
+id = "application_cursor_keys"
+menu = "keyboard"
+label = "Application cursor keys"
+kind = "bool"
+default = false
+host = ["DECCKM"]
+scope = "vt"
+
+[[setting]]
+id = "application_keypad_mode"
+menu = "keyboard"
+label = "Application keypad mode"
+kind = "bool"
+default = false
+host = ["DECPAM", "DECKPNM"]
+scope = "vt"
+
+[[setting]]
+id = "map_pc_keyboard_to_vt"
+menu = "keyboard"
+label = "Map PC keyboard to VT"
+kind = "bool"
+default = false
+scope = "vt"
+
+[[setting]]
+id = "ignore_missing_keyboard"
+menu = "keyboard"
+label = "Ignore missing keyboard"
+kind = "bool"
+default = false
+scope = "vt"
+
+[[setting]]
+id = "comm_port_select"
+menu = "communication"
+label = "Port select"
+kind = "dialog"
+default = "S1=comm1, S2=comm2, Print=comm3"
+host = ["DECSCP"]
+note = "Dialog (Figure 2-18): per session S1-S4 choose comm1/comm2/comm3 or session off; plus Print port per session. DECSCP: printer port 0 none, 1 Centronics, 4 Comm3; host port 1-3. Table 2-10 default S1=comm1,S2=comm2,Print=comm3 but section 2.13.1 says Print=none for all four."
+scope = "vt"
+
+[[setting]]
+id = "comm_word_size"
+menu = "communication"
+label = "Word size"
+kind = "enum"
+default = "8 bits"
+host = ["DECSPP"]
+choices = ["7 bits", "8 bits"]
+scope = "vt"
+
+[[setting]]
+id = "comm_parity"
+menu = "communication"
+label = "Parity"
+kind = "enum"
+default = "none"
+host = ["DECSPP"]
+choices = ["none", "even", "odd", "even, unchecked", "odd, unchecked", "mark", "space"]
+scope = "vt"
+
+[[setting]]
+id = "comm_stop_bits"
+menu = "communication"
+label = "Stop bits"
+kind = "enum"
+default = "1 bit"
+host = ["DECSPP"]
+choices = ["1 bit", "2 bits"]
+scope = "vt"
+
+[[setting]]
+id = "transmit_speed"
+menu = "communication"
+label = "Transmit speed"
+kind = "enum"
+default = "9600 baud"
+host = ["DECSCS"]
+choices = ["300 baud", "600 baud", "1200 baud", "2400 baud", "4800 baud", "9600 baud", "19200 baud", "38400 baud", "57600 baud", "76800 baud", "115200 baud"]
+scope = "vt"
+
+[[setting]]
+id = "receive_speed"
+menu = "communication"
+label = "Receive speed"
+kind = "enum"
+default = "transmit speed"
+host = ["DECSCS"]
+choices = ["transmit speed", "300 baud", "600 baud", "1200 baud", "2400 baud", "4800 baud", "9600 baud", "19200 baud", "38400 baud", "57600 baud", "76800 baud", "115200 baud"]
+scope = "vt"
+
+[[setting]]
+id = "transmit_flow_control"
+menu = "communication"
+label = "Transmit flow control"
+kind = "enum"
+default = "XON/XOFF"
+host = ["DECSFC"]
+choices = ["none", "XON/XOFF", "DSR", "both"]
+scope = "vt"
+
+[[setting]]
+id = "receive_flow_control"
+menu = "communication"
+label = "Receive flow control"
+kind = "enum"
+default = "XON/XOFF or XPC"
+host = ["DECSFC"]
+choices = ["none", "XON/XOFF or XPC", "DTR", "both"]
+scope = "vt"
+
+[[setting]]
+id = "flow_control_threshold"
+menu = "communication"
+label = "Flow control threshold"
+kind = "enum"
+default = "low (64)"
+choices = ["low (64)", "high (768)"]
+scope = "vt"
+
+[[setting]]
+id = "transmit_rate_limit"
+menu = "communication"
+label = "Transmit rate limit"
+kind = "enum"
+choices = ["30 cps", "50 cps", "150 cps"]
+default = "150 cps"
+host = ["DECXRLM", "DECSTRL"]
+note = "DECSTRL Ps2: 1 = 150 cps, 2 = 50 cps, 3 = 30 cps. Section 2.13.10 says 30 to 150 cps in uniform steps; the three DECSTRL values are what the host can select."
+scope = "vt"
+
+[[setting]]
+id = "fkey_rate_limit"
+menu = "communication"
+label = "Fkey rate limit"
+kind = "enum"
+default = "150 cps"
+host = ["DECSTRL"]
+choices = ["none", "150 cps", "50 cps", "30 cps"]
+scope = "vt"
+
+[[setting]]
+id = "ignore_null"
+menu = "communication"
+label = "Ignore Null character"
+kind = "bool"
+default = true
+host = ["DECNULM"]
+scope = "vt"
+
+[[setting]]
+id = "local_echo"
+menu = "communication"
+label = "Local echo"
+kind = "bool"
+default = false
+host = ["SRM"]
+scope = "vt"
+
+[[setting]]
+id = "half_duplex"
+menu = "communication"
+label = "Half duplex"
+kind = "bool"
+default = false
+host = ["DECCHDPXM"]
+scope = "vt"
+
+[[setting]]
+id = "auto_answerback"
+menu = "communication"
+label = "Auto answerback"
+kind = "bool"
+default = false
+scope = "vt"
+
+[[setting]]
+id = "answerback_message"
+menu = "communication"
+label = "Answerback message"
+kind = "text"
+host = ["DECLANS"]
+scope = "vt"
+
+[[setting]]
+id = "answerback_concealed"
+menu = "communication"
+label = "Answerback concealed"
+kind = "bool"
+default = false
+host = ["DECCANSM"]
+scope = "vt"
+
+[[setting]]
+id = "enable_modem_control"
+menu = "modem"
+label = "Enable modem control"
+kind = "bool"
+default = false
+host = ["DECMCM"]
+scope = "vt"
+
+[[setting]]
+id = "disconnect_delay"
+menu = "modem"
+label = "Disconnect delay"
+kind = "enum"
+default = "2 seconds"
+host = ["DECSDDT"]
+choices = ["2 seconds", "60 ms", "no disconnect"]
+scope = "vt"
+
+[[setting]]
+id = "modem_high_speed"
+menu = "modem"
+label = "Modem high speed"
+kind = "enum"
+default = "ignore"
+choices = ["ignore", "300 baud", "600 baud", "1200 baud", "2400 baud", "4800 baud", "9600 baud", "19200 baud", "38400 baud", "57600 baud", "76800 baud", "115200 baud"]
+scope = "vt"
+
+[[setting]]
+id = "modem_low_speed"
+menu = "modem"
+label = "Modem low speed"
+kind = "enum"
+default = "ignore"
+choices = ["ignore", "300 baud", "600 baud", "1200 baud", "2400 baud", "4800 baud", "9600 baud", "19200 baud", "38400 baud", "57600 baud", "76800 baud", "115200 baud"]
+scope = "vt"
+
+[[setting]]
+id = "printer_port_select"
+menu = "printer"
+label = "Port select"
+kind = "dialog"
+default = "S1=comm1, S2=comm2, Print=comm3"
+host = ["DECSCP"]
+note = "Same dialog as Communication > Port select. DECSCP: printer port 0 none, 1 Centronics, 4 Comm3."
+scope = "vt"
+
+[[setting]]
+id = "print_mode"
+menu = "printer"
+label = "Print mode"
+kind = "enum"
+default = "normal"
+host = ["MC"]
+choices = ["normal", "autoprint", "controller"]
+scope = "vt"
+
+[[setting]]
+id = "printer_type"
+menu = "printer"
+label = "Printer type"
+kind = "enum"
+default = "DEC ANSI"
+host = ["DECSPRTT", "DECSDPT"]
+choices = ["DEC ANSI", "IBM ProPrinter", "DEC + IBM"]
+scope = "vt"
+
+[[setting]]
+id = "printer_dec_iso_char_sets"
+menu = "printer"
+label = "DEC/ISO char sets"
+kind = "enum"
+default = "national only"
+host = ["DECSDPT"]
+choices = ["national only", "national and line drawing", "multinational", "all characters"]
+note = "Values taken from DECSDPT; Figure 2-25 not yet checked."
+scope = "vt"
+
+[[setting]]
+id = "printer_pc_char_sets"
+menu = "printer"
+label = "PC character sets"
+kind = "enum"
+default = "PC International (437)"
+host = ["DECSPPCS"]
+choices = ["PC Greek (210)", "PC Spanish (220)", "PC International (437)", "PC Multilingual (850)", "PC Slavic Latin 2 (852)", "PC Turkish (857)", "PC Portuguese (860)", "PC Hebrew (862)", "PC French-Canadian (863)", "PC Danish (865)", "PC Cyrillic (866)"]
+scope = "vt"
+
+[[setting]]
+id = "printer_same_as_receive"
+menu = "printer"
+label = "Same as receive"
+kind = "bool"
+scope = "vt"
+parent = "printer_pc_char_sets"
+
+[[setting]]
+id = "print_extent"
+menu = "printer"
+label = "Print extent"
+kind = "enum"
+default = "full page"
+host = ["DECPEX"]
+choices = ["full page", "scrolling region"]
+note = "Conflict: Table 2-10 default is 'full page'; DECPEX text says default is scrolling region."
+scope = "vt"
+
+[[setting]]
+id = "print_terminator"
+menu = "printer"
+label = "Print terminator"
+kind = "enum"
+default = "none"
+host = ["DECPFF"]
+choices = ["none", "FF"]
+scope = "vt"
+
+[[setting]]
+id = "serial_print_speed"
+menu = "printer"
+label = "Serial print speed"
+kind = "enum"
+default = "4800 baud"
+host = ["DECSCS"]
+choices = ["300 baud", "600 baud", "1200 baud", "2400 baud", "4800 baud", "9600 baud", "19200 baud", "38400 baud", "57600 baud", "76800 baud", "115200 baud"]
+scope = "vt"
+
+[[setting]]
+id = "printer_two_way"
+menu = "printer"
+label = "2-way communication"
+kind = "bool"
+default = false
+host = ["MC"]
+scope = "vt"
+
+[[setting]]
+id = "printer_transmit_flow_control"
+menu = "printer"
+label = "Transmit flow control"
+kind = "enum"
+default = "XON/XOFF"
+host = ["DECSFC"]
+choices = ["none", "XON/XOFF", "DSR", "both"]
+scope = "vt"
+
+[[setting]]
+id = "printer_receive_flow_control"
+menu = "printer"
+label = "Receive flow control"
+kind = "enum"
+default = "XON/XOFF"
+host = ["DECSFC"]
+choices = ["none", "XON/XOFF", "DTR", "both"]
+scope = "vt"
+
+[[setting]]
+id = "printer_word_size"
+menu = "printer"
+label = "Word size"
+kind = "enum"
+default = "8 bits"
+host = ["DECSPP"]
+choices = ["7 bits", "8 bits"]
+scope = "vt"
+
+[[setting]]
+id = "printer_parity"
+menu = "printer"
+label = "Parity"
+kind = "enum"
+default = "none"
+host = ["DECSPP"]
+choices = ["none", "even", "odd", "mark", "space"]
+scope = "vt"
+
+[[setting]]
+id = "printer_stop_bits"
+menu = "printer"
+label = "Stop bits"
+kind = "enum"
+default = "1 bit"
+host = ["DECSPP"]
+choices = ["1 bit", "2 bits"]
+scope = "vt"
+
+[[setting]]
+id = "tabs"
+menu = "tabs"
+label = "Tabs"
+kind = "dialog"
+host = ["DECST8C", "HTS"]
+scope = "vt"
+
+[[setting]]
+id = "setup_language"
+menu = "language"
+label = "Set-Up language"
+kind = "enum"
+default = "English"
+host = ["DECSSL"]
+choices = ["English", "French", "German", "Spanish", "Italian"]
+scope = "vt"
+
+[[setting]]
+id = "online"
+menu = "main"
+label = "On-line"
+kind = "bool"
+default = true
+scope = "vt"
+
+[[setting]]
+id = "save_settings"
+menu = "main"
+label = "Save settings"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "restore_settings"
+menu = "main"
+label = "Restore settings"
+kind = "action"
+scope = "vt"
+
+[[setting]]
+id = "exit_setup"
+menu = "main"
+label = "Exit Set-Up"
+kind = "action"
+scope = "vt"

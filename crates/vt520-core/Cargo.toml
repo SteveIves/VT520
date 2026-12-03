@@ -1,0 +1,7 @@
+[package]
+name = "vt520-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless DEC VT520 terminal core: parser, screen model, responses"
+

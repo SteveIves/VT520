@@ -1,0 +1,112 @@
+// A graphical program, not a console one: started from PowerShell or cmd.exe it returns the prompt at
+// once instead of making the shell wait until the window is closed.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod app;
+mod dialog;
+mod font;
+mod form;
+mod input;
+mod layout;
+mod prefs;
+mod render;
+mod selection;
+mod session;
+mod ssh;
+mod ssh_config;
+mod tabs;
+mod telnet;
+mod transport;
+
+/// The version shown to the user: major and minor from the workspace `Cargo.toml`, and the build
+/// number counted by `build.rs`.
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION_MAJOR"), ".", env!("CARGO_PKG_VERSION_MINOR"), ".", env!("VT520_BUILD"));
+
+/// A program with no console of its own has nowhere to print. When it was started from a shell, borrow
+/// that shell's console so `--version` and panic messages still show. Output that has been redirected
+/// (to a file or a pipe) is left alone.
+#[cfg(windows)]
+fn use_parent_console() {
+    use std::ffi::c_void;
+    use std::os::windows::io::IntoRawHandle;
+    unsafe extern "system" {
+        fn AttachConsole(process_id: u32) -> i32;
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn SetStdHandle(which: u32, handle: *mut c_void) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    let unset = |h: *mut c_void| h.is_null() || h as isize == -1;
+    // SAFETY: plain Win32 calls with valid arguments; the handle given to SetStdHandle is kept open.
+    unsafe {
+        if unset(GetStdHandle(STD_OUTPUT_HANDLE)) && AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+            if let Ok(console) = std::fs::OpenOptions::new().write(true).open("CONOUT$") {
+                let handle = console.into_raw_handle();
+                SetStdHandle(STD_OUTPUT_HANDLE, handle.cast());
+                SetStdHandle(STD_ERROR_HANDLE, handle.cast());
+            }
+        }
+    }
+}
+
+/// On Linux and macOS a program started from a shell keeps the shell waiting until it exits. Start
+/// again as a background process of its own (a new session, no terminal) and let this copy exit, so
+/// the prompt comes back at once. `--foreground` keeps the app attached to the shell instead, which
+/// is handy for seeing its output. Nothing is done when the app was not started from a terminal
+/// (a desktop launcher, say).
+#[cfg(unix)]
+fn detach_from_shell() {
+    use std::io::{IsTerminal, stderr, stdin, stdout};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    if std::env::var_os("VT520_DETACHED").is_some() || std::env::args().any(|a| a == "--foreground") {
+        return;
+    }
+    if !(stdin().is_terminal() || stdout().is_terminal() || stderr().is_terminal()) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut child = Command::new(exe);
+    child.args(std::env::args_os().skip(1)).env("VT520_DETACHED", "1").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // SAFETY: setsid is async-signal-safe and touches no memory of ours; it runs in the new process
+    // between fork and exec.
+    unsafe {
+        child.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    // If the new process could not be started, carry on in this one.
+    if child.spawn().is_ok() {
+        std::process::exit(0);
+    }
+}
+
+fn main() -> eframe::Result {
+    #[cfg(windows)]
+    use_parent_console();
+    if std::env::args().any(|a| a == "--version" || a == "-V") {
+        println!("VT520 {VERSION}");
+        return Ok(());
+    }
+    #[cfg(unix)]
+    detach_from_shell();
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([830.0, 580.0]).with_title("VT520"),
+        ..Default::default()
+    };
+    eframe::run_native("VT520", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_version_is_major_minor_build() {
+        let parts: Vec<u32> = super::VERSION.split('.').map(|p| p.parse().expect("a number")).collect();
+        assert_eq!(parts.len(), 3, "{}", super::VERSION);
+        assert!(parts[2] >= 1, "the build number starts at 1");
+    }
+}

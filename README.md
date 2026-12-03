@@ -1,0 +1,66 @@
+# VT520 Emulator
+
+A software emulation of the DEC VT520 terminal, written in Rust. It is a tabbed desktop application
+that behaves like a VT520 in VT mode (the ASCII emulations and the VT525 colour features are not
+included), driven from a PC keyboard, and it connects to modern hosts as well as old ones. Windows
+is the first target.
+
+## What it does
+
+- **Terminal emulation.** Follows the VT520 reference manual: VT100 to VT500 conformance levels,
+  pages, the host-writable status line, user-defined keys, soft and national character sets,
+  double-height and double-width lines, rectangular editing, 80/132 columns, and the PC-keyboard
+  mapping. UTF-8 text is decoded too, so box drawing and accents from current hosts display
+  correctly.
+- **Multiple connections in tabs.** Each tab is an independent terminal. Connect over:
+  - **SSH**, using a built-in client (no `ssh` program needed). It shares your `~/.ssh` folder:
+    `known_hosts`, `config` host aliases, key files and the ssh-agent, with password and
+    keyboard-interactive login. Passwords and host-key questions are asked in a dialog or, if you
+    prefer, in the terminal itself as PuTTY does.
+  - **Telnet**, with option negotiation and window-size reporting.
+  - **Serial** ports.
+  - **A local shell.**
+- **VT520 Set-Up.** The Set-Up pages (display, general, communications, keyboard, and so on) are
+  reproduced, changes apply and are saved at once, and the factory defaults can be restored.
+- **Preferences** for the application itself: how the terminal follows window resizing (scale the
+  font, or change rows and columns as PuTTY does), screen colour, a custom TrueType or BDF font,
+  UTF-8 decoding, closing tabs when the host disconnects, and logging of host traffic.
+- **Everyday conveniences.** Selecting text copies it to the clipboard and right-click pastes.
+  When a host drops a connection the tab offers Enter to reconnect or Escape to close it.
+
+Not included: scrollback, colour, and the ASCII-terminal emulations.
+
+## Running it
+
+```
+cargo run -p vt520 --release
+```
+
+Started from a shell, the app runs on its own and the prompt comes straight back. On Linux and macOS
+it re-launches itself in the background to do that; pass `--foreground` to keep it attached to the
+shell (useful for seeing its output, and with `cargo run`).
+
+The version is `major.minor.build` (shown in Preferences and by `vt520 --version`). Major and minor are
+set by hand in the workspace `Cargo.toml`; the build number is counted automatically in
+`build-number.txt` (not tracked by git, so a fresh checkout starts again at 1).
+
+Settings are kept as JSON files in `%APPDATA%\SteveIves\vt520` (`~/.config/SteveIves/vt520` on other
+systems): `settings.json` (Set-Up), `prefs.json` and `connections.json`. They are created on first
+run with every default written out, so they are easy to edit by hand.
+
+## Project layout
+
+| Crate | Purpose |
+| --- | --- |
+| `vt520-core` | The terminal itself: parser and screen state, with no I/O |
+| `vt520-keyboard` | PC key events to VT520 key sequences |
+| `vt520-setup` | The Set-Up feature catalogue and settings store |
+| `vt520` | The tabbed application (egui), transports, SSH client |
+| `vt520-testhost` | A headless host that pipes bytes through the core, for conformance harnesses such as esctest |
+
+Run the tests with `cargo test --workspace`. More detail is in `docs/` (architecture, keyboard,
+character sets, esctest results) and `AGENTS.md` (project conventions).
+
+## License
+
+BSD 2-Clause. See `LICENSE.md`.

@@ -1,0 +1,9 @@
+[package]
+name = "vt520-testhost"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless host: pipes bytes through the VT520 core, for conformance harnesses such as esctest"
+
+[dependencies]
+vt520-core = { path = "../vt520-core" }

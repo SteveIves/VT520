@@ -1,0 +1,34 @@
+# AGENTS.md
+
+## UI conventions
+
+These apply to every pop-up dialog in `vt520`. Open every pop-up with `dialog::modal` in
+`crates/vt520/src/dialog.rs`, and use its `buttons`, `default_button`, `enter_pressed` and
+`escape_pressed` rather than laying out button rows or reading keys by hand.
+
+- Pop-ups are **modal**: the rest of the window is blocked while one is open, and **keyboard input
+  goes to the pop-up**, never to the terminal behind it. Any new pop-up must be counted in
+  `App::modal_open`.
+- **Enter presses the default (affirmative) button**, drawn highlighted with `dialog::default_button`;
+  **Escape presses Cancel** (or No).
+- A question is answered with **Yes and No**, not Cancel and the action name.
+
+- The button row is **right-justified**.
+- The **affirmative (primary) button is rightmost**. Cancel is to its left, and any other choice
+  (such as "Don't save") goes between them: on screen, `Cancel  Don't save  Save`.
+- Give the dialog a definite width (`dialog::set_width`) so the right-justified row has an edge to
+  align to.
+
+## Versioning
+
+The app's version is `major.minor.build`. Change major and minor by hand in the workspace
+`Cargo.toml` (`version = "0.9.0"`; its third number is unused). The build number is counted by
+`crates/vt520/build.rs` in the untracked `build-number.txt` and goes up whenever code changes and is
+built. `vt520::VERSION` holds the full string.
+
+## File formats
+
+- **Use JSON, not TOML**, for any file the user or the app reads and writes (settings, preferences,
+  saved connections, and any new ones). The user dislikes TOML.
+- Use `serde_json`. The existing embedded data catalogue (`crates/vt520-setup/data/setup.toml`) is
+  source data compiled into the program, not a user file, and has not been converted.

@@ -1,0 +1,26 @@
+[package]
+name = "vt520"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tabbed VT520 emulator application"
+
+[dependencies]
+ab_glyph = "0.2.32"
+eframe = "0.38.0"
+epaint_default_fonts = "0.38"
+portable-pty = "0.9.0"
+serde.workspace = true
+serialport = "4.10.1"
+serde_json.workspace = true
+vt520-core = { path = "../vt520-core" }
+vt520-keyboard = { path = "../vt520-keyboard" }
+vt520-setup = { path = "../vt520-setup" }
+russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "net", "sync", "io-util"] }
+
+[dev-dependencies]
+rand = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
