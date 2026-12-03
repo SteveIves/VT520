@@ -50,8 +50,10 @@ impl SerialLine {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// A program run on a local pseudo-terminal (an empty command means the default shell).
-    Local { command: String },
+    /// A program run on a local pseudo-terminal (an empty command means the default shell), with
+    /// `args` as its command line arguments (see [`split_command_line`]) and `directory` as the folder
+    /// it starts in (see [`expand_directory`]; empty means wherever this program was started).
+    Local { command: String, args: String, directory: String },
     Telnet { host: String, port: u16 },
     Serial { port: String, line: SerialLine },
     /// SSH, with the built-in client (see `ssh.rs`). `user` may be empty: the local user name is used.
@@ -61,8 +63,10 @@ pub enum Target {
 impl Target {
     pub fn label(&self) -> String {
         match self {
-            Target::Local { command } if command.is_empty() => "Local shell".into(),
-            Target::Local { command } => command.clone(),
+            Target::Local { command, args, .. } => {
+                let program = if command.is_empty() { "Local shell" } else { command.as_str() };
+                if args.is_empty() { program.to_string() } else { format!("{program} {args}") }
+            }
             Target::Telnet { host, port } => format!("{host}:{port}"),
             Target::Serial { port, line } => format!("{port} {}", line.label()),
             Target::Ssh { user, host, port } => {
@@ -75,16 +79,131 @@ impl Target {
     /// The program and arguments that implement a local PTY target.
     fn pty_command(&self) -> Result<(String, Vec<String>), String> {
         match self {
-            Target::Local { command } => {
-                let mut parts = command.split_whitespace().map(String::from);
-                match parts.next() {
-                    Some(p) => Ok((p, parts.collect())),
-                    None => Ok((String::new(), Vec::new())),
+            Target::Local { command, args, .. } => {
+                let (program, mut parts) = split_program(command, &|path| std::path::Path::new(path).is_file());
+                parts.extend(split_command_line(args));
+                // Arguments for "the default shell" need to know which program that is.
+                if program.is_empty() && !parts.is_empty() {
+                    return Ok((default_shell(), parts));
                 }
+                Ok((program, parts))
             }
             _ => Err("not a PTY target".into()),
         }
     }
+}
+
+impl Target {
+    /// The folder a local program starts in, if one is named.
+    fn start_directory(&self) -> Option<std::path::PathBuf> {
+        match self {
+            Target::Local { directory, .. } => expand_directory(directory),
+            _ => None,
+        }
+    }
+}
+
+/// The program and any arguments typed after it in the Program box. A path with spaces in it, such as
+/// `C:\Program Files\Cygwin\bin\bash.exe`, needs no quotes: the longest start of the text that names an
+/// existing file (`is_file`, with `.exe` added if need be on Windows) is the program, and what follows is
+/// arguments. Otherwise the text is split into words as in [`split_command_line`], the first being the
+/// program, which is how a bare `pwsh -NoLogo` is read. An empty text gives an empty program.
+pub fn split_program(command: &str, is_file: &dyn Fn(&str) -> bool) -> (String, Vec<String>) {
+    let text = command.trim();
+    if !text.starts_with(['"', '\'']) {
+        // The end of each word, longest candidate first. One word alone is the ordinary case below.
+        let mut ends = Vec::new();
+        let mut in_word = false;
+        for (i, c) in text.char_indices() {
+            match (in_word, c.is_whitespace()) {
+                (true, true) => {
+                    ends.push(i);
+                    in_word = false;
+                }
+                (false, false) => in_word = true,
+                _ => {}
+            }
+        }
+        if in_word {
+            ends.push(text.len());
+        }
+        for &end in ends.iter().skip(1).rev() {
+            let candidate = &text[..end];
+            let found = if is_file(candidate) {
+                Some(candidate.to_string())
+            } else if cfg!(windows) && !candidate.to_lowercase().ends_with(".exe") && is_file(&format!("{candidate}.exe")) {
+                Some(format!("{candidate}.exe"))
+            } else {
+                None
+            };
+            if let Some(program) = found {
+                return (program, split_command_line(&text[end..]));
+            }
+        }
+    }
+    let mut parts = split_command_line(text);
+    let program = if parts.is_empty() { String::new() } else { parts.remove(0) };
+    (program, parts)
+}
+
+/// A start directory as typed: surrounding quotes are dropped and a leading `~` stands for the user's home
+/// folder. Empty means none. (Every program starts in the working directory it is given, which is the same
+/// for `cmd.exe`, PowerShell and the rest, so this needs no shell-specific options.)
+pub fn expand_directory(text: &str) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let text = text.trim().trim_matches('"').trim();
+    if text.is_empty() {
+        return None;
+    }
+    let home = || std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+    match text.strip_prefix('~') {
+        Some("") => home(),
+        Some(rest) if rest.starts_with(['/', '\\']) => home().map(|h| h.join(&rest[1..])),
+        _ => Some(PathBuf::from(text)),
+    }
+}
+
+/// The shell started when a local profile names no program, as the system itself would choose it.
+fn default_shell() -> String {
+    #[cfg(windows)]
+    let (variable, fallback) = ("COMSPEC", "cmd.exe");
+    #[cfg(not(windows))]
+    let (variable, fallback) = ("SHELL", "/bin/sh");
+    std::env::var(variable).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| fallback.to_string())
+}
+
+/// Split a command line into words at spaces. Double or single quotes keep spaces inside a word and are
+/// not part of it (`-Command "Write-Host hi"` is two words, `""` is an empty one). Backslashes are
+/// ordinary characters, so Windows paths can be written as they are.
+pub fn split_command_line(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut quote: Option<char> = None;
+    for c in text.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => word.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                started = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            (None, c) => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    words
 }
 
 #[derive(Debug)]
@@ -201,6 +320,12 @@ fn open_local(target: Target, cols: u16, rows: u16) -> Result<Connection, String
         c
     };
     cmd.env("TERM", "vt520");
+    if let Some(dir) = target.start_directory() {
+        if !dir.is_dir() {
+            return Err(format!("the start directory {} does not exist", dir.display()));
+        }
+        cmd.cwd(dir);
+    }
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     let mut killer = child.clone_killer();
     drop(pair.slave);
@@ -438,9 +563,124 @@ mod tests {
     }
 
     #[test]
+    fn command_lines_are_split_into_words_with_quotes_keeping_spaces() {
+        assert_eq!(split_command_line(""), Vec::<String>::new());
+        assert_eq!(split_command_line("  -NoLogo   -NoProfile "), ["-NoLogo", "-NoProfile"]);
+        assert_eq!(split_command_line(r#"-Command "Write-Host hi there" -x"#), ["-Command", "Write-Host hi there", "-x"]);
+        assert_eq!(split_command_line(r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo"#), [r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoLogo"]);
+        assert_eq!(split_command_line("-c 'echo \"hi\"'"), ["-c", "echo \"hi\""], "the other kind of quote is ordinary inside quotes");
+        assert_eq!(split_command_line(r#"a "" b"#), ["a", "", "b"], "an empty pair of quotes is an empty argument");
+        assert_eq!(split_command_line(r"C:\dir\file.exe"), [r"C:\dir\file.exe"], "backslashes are ordinary");
+        assert_eq!(split_command_line(r#"--opt="a b""#), ["--opt=a b"], "quotes can start in the middle of a word");
+    }
+
+    #[test]
+    fn start_directories_are_read_as_typed() {
+        use std::path::PathBuf;
+        assert_eq!(expand_directory(""), None);
+        assert_eq!(expand_directory("   "), None);
+        assert_eq!(expand_directory(r"C:\Work Files"), Some(PathBuf::from(r"C:\Work Files")));
+        assert_eq!(expand_directory(r#""C:\Work Files""#), Some(PathBuf::from(r"C:\Work Files")), "quotes are dropped");
+        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+        if let Some(home) = home {
+            assert_eq!(expand_directory("~"), Some(home.clone()));
+            assert_eq!(expand_directory("~/src"), Some(home.join("src")));
+            assert_eq!(expand_directory(r"~\src"), Some(home.join("src")));
+        }
+        assert_eq!(expand_directory("~other"), Some(PathBuf::from("~other")), "only a lone ~ is the home folder");
+    }
+
+    #[test]
+    fn a_start_directory_that_does_not_exist_is_reported() {
+        let target = Target::Local { command: String::new(), args: String::new(), directory: "vt520-no-such-folder-anywhere".into() };
+        let e = Connection::open(target, 80, 24, None).err().expect("it cannot start there");
+        assert!(e.contains("start directory") && e.contains("vt520-no-such-folder-anywhere"), "{e}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_local_program_starts_in_the_start_directory() {
+        let dir = std::env::temp_dir().join(format!("vt520-cwd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = Target::Local { command: "cmd.exe".into(), args: "/D /C cd".into(), directory: dir.display().to_string() };
+        let c = Connection::open(target, 120, 24, None).unwrap();
+        let mut got = String::new();
+        let end = Instant::now() + Duration::from_secs(10);
+        while !got.contains(&format!("vt520-cwd-{}", std::process::id())) && Instant::now() < end {
+            if let Ok(Event::Data(d)) = c.events.recv_timeout(Duration::from_millis(100)) {
+                let text = String::from_utf8_lossy(&d);
+                // Windows' console layer asks where the cursor is and waits for the answer, as a terminal would give.
+                if text.contains("\x1b[6n") {
+                    c.send(b"\x1b[1;1R".to_vec());
+                }
+                got.push_str(&text);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(got.contains(&format!("vt520-cwd-{}", std::process::id())), "cd printed {got:?}");
+    }
+
+    #[test]
+    fn a_program_path_with_spaces_needs_no_quotes() {
+        let files = [r"C:\Program Files\Cygwin\bin\bash.exe", r"C:\Tools\tool.exe"];
+        let is_file = |p: &str| files.contains(&p);
+        let split = |text: &str| split_program(text, &is_file);
+        let words = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // The whole path, as typed, unquoted.
+        assert_eq!(split(r"C:\Program Files\Cygwin\bin\bash.exe"), (r"C:\Program Files\Cygwin\bin\bash.exe".to_string(), vec![]));
+        assert_eq!(split(r"  C:\Program Files\Cygwin\bin\bash.exe  "), (r"C:\Program Files\Cygwin\bin\bash.exe".to_string(), vec![]), "spaces round it");
+        // With arguments after it.
+        assert_eq!(
+            split(r"C:\Program Files\Cygwin\bin\bash.exe --login -i"),
+            (r"C:\Program Files\Cygwin\bin\bash.exe".to_string(), words(&["--login", "-i"]))
+        );
+        assert_eq!(split(r#"C:\Program Files\Cygwin\bin\bash.exe -c "echo hi""#).1, words(&["-c", "echo hi"]));
+        // Quotes still work, and so do commands found on the PATH and bare names with arguments.
+        assert_eq!(split(r#""C:\Program Files\Cygwin\bin\bash.exe" -l"#), (r"C:\Program Files\Cygwin\bin\bash.exe".to_string(), words(&["-l"])));
+        assert_eq!(split("pwsh -NoLogo"), ("pwsh".to_string(), words(&["-NoLogo"])));
+        assert_eq!(split(r"C:\Tools\tool.exe /x"), (r"C:\Tools\tool.exe".to_string(), words(&["/x"])));
+        assert_eq!(split(""), (String::new(), vec![]));
+        assert_eq!(split("   "), (String::new(), vec![]));
+        // A path that is not there is read as words, so the error names what was typed first.
+        assert_eq!(split(r"C:\Missing Dir\x.exe"), (r"C:\Missing".to_string(), words(&[r"Dir\x.exe"])));
+        // Leaving off .exe works on Windows.
+        if cfg!(windows) {
+            assert_eq!(split(r"C:\Program Files\Cygwin\bin\bash"), (r"C:\Program Files\Cygwin\bin\bash.exe".to_string(), vec![]));
+        }
+    }
+
+    #[test]
+    fn a_program_with_spaces_in_its_real_path_is_found_on_disk() {
+        let dir = std::env::temp_dir().join(format!("vt520 program dir {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("my tool.exe");
+        std::fs::write(&file, b"").unwrap();
+        let typed = format!("{} --flag", file.display());
+        let (program, args) = Target::Local { command: typed, args: "-x".into(), directory: String::new() }.pty_command().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(program, file.display().to_string());
+        assert_eq!(args, ["--flag", "-x"]);
+    }
+
+    #[test]
+    fn a_local_target_runs_the_program_with_its_arguments() {
+        let local = |command: &str, args: &str| Target::Local { command: command.into(), args: args.into(), directory: String::new() }.pty_command().unwrap();
+        assert_eq!(local("", ""), (String::new(), vec![]), "the default shell, started the usual way");
+        assert_eq!(local("pwsh", "-NoLogo -NoProfile"), ("pwsh".to_string(), vec!["-NoLogo".to_string(), "-NoProfile".to_string()]));
+        // Arguments written after the program in the Program box still work, and come first.
+        assert_eq!(local("pwsh -NoLogo", "-NoProfile"), ("pwsh".to_string(), vec!["-NoLogo".to_string(), "-NoProfile".to_string()]));
+        assert_eq!(local(r#""C:\Program Files\PowerShell\7\pwsh.exe""#, "-NoLogo").0, r"C:\Program Files\PowerShell\7\pwsh.exe");
+        // Arguments with no program go to the default shell, which has to be named for that.
+        let (program, args) = local("", "/k echo hi");
+        assert!(!program.is_empty());
+        assert_eq!(args, ["/k", "echo", "hi"]);
+    }
+
+    #[test]
     fn labels() {
         assert_eq!(Target::Telnet { host: "h".into(), port: 23 }.label(), "h:23");
-        assert_eq!(Target::Local { command: String::new() }.label(), "Local shell");
+        assert_eq!(Target::Local { command: String::new(), args: String::new(), directory: String::new() }.label(), "Local shell");
+        assert_eq!(Target::Local { command: "pwsh".into(), args: "-NoLogo".into(), directory: "C:/work".into() }.label(), "pwsh -NoLogo");
         let line = SerialLine { baud: 19200, data_bits: 7, parity: Parity::Even, stop_bits: 2 };
         assert_eq!(Target::Serial { port: "COM3".into(), line }.label(), "COM3 19200 7E2");
         assert_eq!(Target::Serial { port: "COM1".into(), line: SerialLine::default() }.label(), "COM1 9600 8N1");

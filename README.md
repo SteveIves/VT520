@@ -31,10 +31,11 @@ is the first target.
     prefer, in the terminal itself as PuTTY does.
   - **Telnet**, with option negotiation and window-size reporting.
   - **Serial** ports.
-  - **A local shell.**
+  - **A local shell**, any program run on a pseudo-terminal, with command line arguments (see
+    [Local shells and fancy prompts](#local-shells-and-fancy-prompts)).
 - **Profiles.** The Profiles tab lists named, saved profiles, each with its own details (host, port
   and user for SSH and Telnet; port, speed, word size, parity and stop bits for a serial line; the
-  program for a local shell), its own Set-Up and its own Preferences. Add, rename, copy and delete them
+  program, arguments and start folder for a local shell), its own Set-Up and its own Preferences. Add, rename, copy and delete them
   there. The **+** button opens a list of profiles to start a connection from in a new tab. New profiles
   start as a copy of the defaults, which have their own Set-Up and Preferences pages on the Profiles tab.
 - **VT520 Set-Up.** The Set-Up pages (display, general, communications, keyboard, and so on) are
@@ -47,6 +48,40 @@ is the first target.
   When a host drops a connection the tab offers Enter to reconnect or Escape to close it.
 
 Not included: scrollback, colour, and the ASCII-terminal emulations.
+
+## Local shells and fancy prompts
+
+A local profile has a **Program** (empty means your default shell: `%COMSPEC%`, usually `cmd.exe`, on
+Windows, `$SHELL` elsewhere) and **Arguments**, which are passed to it when it starts. Quotes keep spaces
+inside one argument (`-Command "Write-Host hi there"`), and backslashes are ordinary characters, so
+Windows paths are written as they are. A full program path can have spaces in it, such as
+`C:\Program Files\Cygwin\bin\bash.exe`: no quotes are needed, and if the path is followed by more words
+they are taken as arguments. (If the whole text is not a file that exists, it is split into words instead,
+the first being the program, so `pwsh -NoLogo` also works.)
+
+**Start in** is the folder the program starts in. It is set as the program's working directory, which
+`cmd.exe`, PowerShell and every other program honour in the same way, so there is nothing shell-specific
+to add to Arguments. `~` means your home folder (`~/src` works), and quotes around the path are dropped.
+Empty means wherever this app was started. A folder that does not exist is reported when you connect.
+
+Prompt tools such as Oh My Posh, Starship and Clink assume a modern terminal: they draw Nerd Font icons
+and Powerline shapes whose width the terminal and Windows can disagree about, and they redraw the input
+line using cursor positions based on their own idea of those widths. In a VT520 emulator the result can
+be a misplaced prompt or extra blank space. The simple fix is to start the shell without them, which
+gives the shell's own default prompt:
+
+| Shell | Arguments | What it skips |
+|-------|-----------|---------------|
+| PowerShell (`pwsh`, `powershell`) | `-NoProfile` | your profile script, which is where Oh My Posh and the like are started. `-NoLogo` also hides the start-up banner. |
+| `cmd.exe` | `/D` | the AutoRun commands, which is how Clink (and so Oh My Posh in `cmd`) gets loaded. |
+
+For example, a profile with Program `pwsh`, Arguments `-NoLogo -NoProfile` and Start in `~/src` opens a
+plain `PS C:\Users\you\src>` prompt. Use a profile with no arguments where you want your usual prompt, and set a
+TrueType Nerd Font in Preferences if you want its icons to display.
+
+On Windows, the first time the app runs it creates two such profiles, **Command Prompt** (`cmd.exe /D`) and
+**PowerShell** (`pwsh.exe -NoProfile`, or `powershell.exe -NoProfile` if PowerShell 7 is not installed).
+Elsewhere it creates one **Local shell**. They are ordinary profiles, so edit or delete them as you like.
 
 ## Running it
 

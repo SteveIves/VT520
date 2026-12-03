@@ -154,8 +154,9 @@ impl App {
                 Err(e) => notice = Some(format!("could not read profiles: {e}")),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                // First run: start with a profile that works everywhere.
-                lib.add("Local shell", Kind::Local);
+                // First run: plain local shells (see `Library::add_starter_profiles`).
+                let path = std::env::var_os("PATH").unwrap_or_default();
+                lib.add_starter_profiles(cfg!(windows), crate::profiles::find_powershell(&path));
                 let _ = write_file(&profiles_path, &lib.profiles_to_json(&factory));
             }
             Err(e) => notice = Some(format!("could not read profiles: {e}")),

@@ -746,7 +746,13 @@ mod tests {
     #[test]
     #[ignore]
     fn local_shell_dump() {
-        let mut s = Session::open(Target::Local { command: String::new() }, TerminalConfig::default(), Style::IbmPc).unwrap();
+        // VT520_DUMP_COMMAND and VT520_DUMP_ARGS choose another program and arguments.
+        let target = Target::Local {
+            command: std::env::var("VT520_DUMP_COMMAND").unwrap_or_default(),
+            args: std::env::var("VT520_DUMP_ARGS").unwrap_or_default(),
+            directory: std::env::var("VT520_DUMP_DIR").unwrap_or_default(),
+        };
+        let mut s = Session::open(target, TerminalConfig::default(), Style::IbmPc).unwrap();
         s.term.set_utf8(true);
         let log = std::env::temp_dir().join("vt520-local-trace.log");
         let _ = std::fs::remove_file(&log);
@@ -756,10 +762,11 @@ mod tests {
             s.pump();
             thread::sleep(Duration::from_millis(20));
         }
-        println!("--- screen ---
+        let rows: Vec<String> = (0..s.term.rows()).map(|r| format!("{r:2}|{}", s.term.line_text(r))).collect();
+        println!("--- screen (cursor {:?}, {}x{}) ---
 {}
 --- trace ---
-{}", s.term.text(), std::fs::read_to_string(&log).unwrap_or_default());
+{}", s.term.cursor(), s.term.cols(), s.term.rows(), rows.join("\n"), std::fs::read_to_string(&log).unwrap_or_default());
     }
 
     #[test]
@@ -771,7 +778,7 @@ mod tests {
         let telnet = s.target.clone();
         s.target = Target::Serial { port: "COM1".into(), line: crate::transport::SerialLine::default() };
         assert!(!s.needs_close_confirmation(), "serial is never asked about");
-        s.target = Target::Local { command: String::new() };
+        s.target = Target::Local { command: String::new(), args: String::new(), directory: String::new() };
         assert!(!s.needs_close_confirmation(), "nor is a local shell");
         s.target = telnet;
         s.disconnect("test");

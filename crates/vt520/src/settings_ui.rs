@@ -247,9 +247,18 @@ pub fn details_page(ui: &mut egui::Ui, cat: &Catalogue, endpoint: &mut Endpoint,
     ui.strong(format!("{} profile", endpoint.kind().label()));
     ui.add_space(4.0);
     egui::Grid::new("details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| match endpoint {
-        Endpoint::Local { command } => {
+        Endpoint::Local { command, args, directory } => {
             ui.label("Program");
-            ui.add(egui::TextEdit::singleline(command).desired_width(280.0).hint_text("empty: your default shell"));
+            ui.add(egui::TextEdit::singleline(command).desired_width(280.0).hint_text("empty: your default shell"))
+                .on_hover_text("A full path can have spaces in it; no quotes are needed");
+            ui.end_row();
+            ui.label("Arguments");
+            ui.add(egui::TextEdit::singleline(args).desired_width(280.0).hint_text("for example: -NoLogo -NoProfile"))
+                .on_hover_text("Command line arguments for the program. Quotes keep spaces inside one argument.\n\nFor the shell's own plain prompt, without Oh My Posh and the like: PowerShell -NoProfile, cmd.exe /D");
+            ui.end_row();
+            ui.label("Start in");
+            ui.add(egui::TextEdit::singleline(directory).desired_width(280.0).hint_text("empty: where this app was started"))
+                .on_hover_text("The folder the program starts in, the same for cmd.exe and PowerShell. ~ is your home folder.");
             ui.end_row();
         }
         Endpoint::Ssh { user, host, port } => {

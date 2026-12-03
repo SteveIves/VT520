@@ -18,7 +18,13 @@ are the defaults a new profile is copied from (a snapshot, as in PuTTY: later ch
 reach existing profiles; they used to be settings.json and prefs.json and are renamed on start-up).
 `profiles.json` stores each profile's Set-Up as the values that differ from the factory settings. A tab keeps
 a copy of its profile's `Prefs` and the app refreshes it, and the terminal's config, when the profile is
-edited. A serial line's speed, word size, parity and stop bits are the Set-Up Communications values
+edited. A local profile's `Program` and `Arguments` (`Endpoint::Local { command, args }`) are split
+into words by `transport::split_command_line` (quotes group, backslashes are literal), except that
+`Program` goes through `transport::split_program` first: the longest start of the text that is an existing
+file is the program, so a path with spaces needs no quotes; arguments with no
+program run the default shell (`COMSPEC` or `$SHELL`). `directory` ("Start in") becomes the child's working
+directory (`transport::expand_directory`: `~` is home, quotes dropped) and must exist or the connection fails
+with a message; the same for every shell, so no per-shell options are needed. A serial line's speed, word size, parity and stop bits are the Set-Up Communications values
 (`serial_line`), not separate profile fields; mark and space parity and a separate receive speed have no
 equivalent in the serial driver and are not used.
 

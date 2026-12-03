@@ -129,6 +129,23 @@ fn window_title_and_icon_name() {
     assert_eq!(t.window_title().len(), 30);
 }
 
+#[test]
+fn an_osc_string_ended_by_bel_does_not_swallow_what_follows() {
+    // cmd.exe, ConPTY, Clink and Oh My Posh set the window title this way, then print the banner and prompt.
+    let t = term("\x1b]0;C:\\WINDOWS\\system32\\cmd.exe - \"clink.bat\"  inject\x07\r\nClink v1\r\nprompt ~ ");
+    assert_eq!(t.line_text(0), "");
+    assert_eq!(t.line_text(1), "Clink v1");
+    assert_eq!(t.line_text(2), "prompt ~");
+    assert_eq!(t.bell_count(), 0, "the BEL ends the string, it does not ring");
+    // DECSWT works with either terminator.
+    let t = term("\x1b]21;my session\x07after");
+    assert_eq!(t.window_title(), "my session");
+    assert_eq!(t.line_text(0), "after");
+    // A BEL inside other kinds of string (DCS, APC) is not a terminator and does not ring either.
+    let t = term("\x1b_a\x07b\x1b\\ok");
+    assert_eq!(t.line_text(0), "ok");
+}
+
 #[allow(dead_code)]
 fn _silence(t: &mut Terminal) -> String {
     reply(t)

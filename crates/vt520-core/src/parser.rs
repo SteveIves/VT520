@@ -309,6 +309,14 @@ impl Parser {
             },
             State::DcsIgnore => {}
             State::String => match b {
+                // xterm's way of ending an OSC string (a window title, say) is BEL instead of ST. Every
+                // Windows console program, ConPTY and shell prompt uses it; without this the text that
+                // follows is swallowed until the next ESC.
+                0x07 if self.string_kind == b']' => {
+                    self.exit_state(p, false);
+                    self.state = State::Ground;
+                    self.clear();
+                }
                 0x20..=0x7E | 0xA0..=0xFF => {
                     if self.string_buf.len() < MAX_STRING {
                         self.string_buf.push(b);

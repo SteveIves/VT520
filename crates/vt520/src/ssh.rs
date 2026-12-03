@@ -710,6 +710,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// How long connecting takes with no network in the way (the handshake, key exchange and login work
+    /// itself): `cargo test -p vt520 connect_time -- --ignored --nocapture`
+    /// (and again with `--release`).
+    #[test]
+    #[ignore]
+    fn connect_time() {
+        let key = new_key();
+        let server = TestServer { key: Some(key.public_key().clone()), ..TestServer::password_only() };
+        let (_rt, port) = start_server_with(server);
+        for with_key in [false, true, false, true] {
+            let (mut ia, _asked, dir) = answerer("secret", true);
+            ia.password = Some("secret".into());
+            if with_key {
+                install_key(&ia, &key);
+            }
+            let start = Instant::now();
+            let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("connects");
+            let logged_in = start.elapsed();
+            read_until(&c, "hello");
+            println!("{}: logged in after {:?}, first output after {:?}", if with_key { "key     " } else { "password" }, logged_in, start.elapsed());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     #[test]
     fn a_key_logs_in_without_asking_for_a_password() {
         let key = new_key();

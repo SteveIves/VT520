@@ -75,6 +75,12 @@ pub enum Endpoint {
         /// Empty means the default shell.
         #[serde(default)]
         command: String,
+        /// Command line arguments for it, such as `-NoLogo`; quotes keep spaces in an argument.
+        #[serde(default)]
+        args: String,
+        /// The folder it starts in. Empty means wherever the app was started; `~` is the home folder.
+        #[serde(default)]
+        directory: String,
     },
 }
 
@@ -84,7 +90,7 @@ impl Endpoint {
             Kind::Ssh => Endpoint::Ssh { user: String::new(), host: String::new(), port: ssh_port() },
             Kind::Telnet => Endpoint::Telnet { host: String::new(), port: telnet_port() },
             Kind::Serial => Endpoint::Serial { port: first_com_port() },
-            Kind::Local => Endpoint::Local { command: String::new() },
+            Kind::Local => Endpoint::Local { command: String::new(), args: String::new(), directory: String::new() },
         }
     }
 
@@ -109,7 +115,9 @@ impl Endpoint {
             }
         };
         match self {
-            Endpoint::Local { command } => Ok(Target::Local { command: command.trim().to_string() }),
+            Endpoint::Local { command, args, directory } => {
+                Ok(Target::Local { command: command.trim().to_string(), args: args.trim().to_string(), directory: directory.trim().to_string() })
+            }
             Endpoint::Telnet { host, .. } | Endpoint::Ssh { host, .. } if host.trim().is_empty() => Err("enter a host name".into()),
             Endpoint::Telnet { host, port: p } => Ok(Target::Telnet { host: host.trim().into(), port: port(p, 23)? }),
             Endpoint::Ssh { user, host, port: p } => {
@@ -133,6 +141,12 @@ impl Endpoint {
             Err(_) => "(not filled in yet)".into(),
         }
     }
+}
+
+/// The PowerShell to start: `pwsh.exe` (PowerShell 7 and later, installed separately) if it is in one of the
+/// folders in `path`, otherwise `powershell.exe` (Windows PowerShell 5.1, which comes with Windows).
+pub fn find_powershell(path: &std::ffi::OsStr) -> &'static str {
+    if std::env::split_paths(path).any(|dir| dir.join("pwsh.exe").is_file()) { "pwsh.exe" } else { "powershell.exe" }
 }
 
 /// The serial line's parameters from the Set-Up Communications values. The serial driver has one
@@ -216,6 +230,25 @@ impl Library {
 
     pub fn profile(&self, id: u64) -> Option<&Profile> {
         self.profiles.iter().find(|p| p.id == id)
+    }
+
+    /// The profiles a first run starts with. On Windows two local shells, started so they give their own
+    /// plain prompt, not one set up by Oh My Posh and the like: Command Prompt with `/D` (no AutoRun
+    /// commands, which is how Clink is loaded) and PowerShell with `-NoProfile`. `powershell` is the program
+    /// for the latter (see [`find_powershell`]). Elsewhere, one local shell.
+    pub fn add_starter_profiles(&mut self, windows: bool, powershell: &str) {
+        if windows {
+            let local = |lib: &mut Library, name: &str, command: &str, args: &str| {
+                let id = lib.add(name, Kind::Local);
+                if let Some(p) = lib.profile_mut(id) {
+                    p.endpoint = Endpoint::Local { command: command.into(), args: args.into(), directory: String::new() };
+                }
+            };
+            local(self, "Command Prompt", "cmd.exe", "/D");
+            local(self, "PowerShell", powershell, "-NoProfile");
+        } else {
+            self.add("Local shell", Kind::Local);
+        }
     }
 
     pub fn profile_mut(&mut self, id: u64) -> Option<&mut Profile> {
@@ -413,7 +446,7 @@ mod tests {
             Endpoint::Telnet { host: "h".into(), port: "23".into() }.target(&setup).unwrap(),
             Target::Telnet { host: "h".into(), port: 23 }
         );
-        assert_eq!(Endpoint::new(Kind::Local).target(&setup).unwrap(), Target::Local { command: String::new() });
+        assert_eq!(Endpoint::new(Kind::Local).target(&setup).unwrap(), Target::Local { command: String::new(), args: String::new(), directory: String::new() });
         for k in Kind::ALL {
             assert_eq!(Endpoint::new(k).kind(), k);
         }
@@ -511,6 +544,59 @@ mod tests {
         let mut back = Library::new(factory.clone(), Prefs::default());
         assert_eq!(back.load_profiles(&c, &factory, &text).unwrap(), 0);
         assert_eq!(back.profiles, lib.profiles);
+    }
+
+    #[test]
+    fn a_first_run_starts_with_plain_shells_on_windows_and_one_local_shell_elsewhere() {
+        let (_, factory, mut lib) = library();
+        lib.add_starter_profiles(true, "pwsh.exe");
+        let shown: Vec<_> = lib.profiles.iter().map(|p| (p.name.as_str(), p.endpoint.target(&factory).unwrap())).collect();
+        assert_eq!(
+            shown,
+            [
+                ("Command Prompt", Target::Local { command: "cmd.exe".into(), args: "/D".into(), directory: String::new() }),
+                ("PowerShell", Target::Local { command: "pwsh.exe".into(), args: "-NoProfile".into(), directory: String::new() }),
+            ]
+        );
+        let (_, factory, mut lib) = library();
+        lib.add_starter_profiles(false, "pwsh.exe");
+        assert_eq!(lib.profiles.len(), 1);
+        assert_eq!(lib.profiles[0].endpoint.target(&factory).unwrap(), Target::Local { command: String::new(), args: String::new(), directory: String::new() });
+    }
+
+    #[test]
+    fn pwsh_is_preferred_when_it_is_installed_and_windows_powershell_is_the_fallback() {
+        let dir = std::env::temp_dir().join(format!("vt520-pwsh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = std::env::join_paths([std::env::temp_dir().join("vt520-no-such-folder")]).unwrap();
+        assert_eq!(find_powershell(&other), "powershell.exe");
+        std::fs::write(dir.join("pwsh.exe"), b"").unwrap();
+        let both = std::env::join_paths([std::env::temp_dir().join("vt520-no-such-folder"), dir.clone()]).unwrap();
+        assert_eq!(find_powershell(&both), "pwsh.exe");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_local_profile_keeps_its_arguments_and_older_files_without_them_still_load() {
+        let (c, factory, mut lib) = library();
+        let id = lib.add("PowerShell", Kind::Local);
+        lib.profile_mut(id).unwrap().endpoint = Endpoint::Local { command: "pwsh".into(), args: "-NoLogo -NoProfile".into(), directory: "~/work".into() };
+        let text = lib.profiles_to_json(&factory);
+        let mut back = Library::new(factory.clone(), Prefs::default());
+        back.load_profiles(&c, &factory, &text).unwrap();
+        assert_eq!(back.profiles, lib.profiles);
+        let target = back.profile(id).unwrap().endpoint.target(&factory).unwrap();
+        assert_eq!(target, Target::Local { command: "pwsh".into(), args: "-NoLogo -NoProfile".into(), directory: "~/work".into() });
+        // A file written before arguments existed has none, and loads.
+        let old = text
+            .replace(",\n      \"args\": \"-NoLogo -NoProfile\"", "")
+            .replace(",\n      \"directory\": \"~/work\"", "")
+            .replace("\"args\": \"-NoLogo -NoProfile\"", "")
+            .replace("\"directory\": \"~/work\"", "");
+        assert!(!old.contains("args") && !old.contains("directory"), "{old}");
+        let mut older = Library::new(factory.clone(), Prefs::default());
+        older.load_profiles(&c, &factory, &old).unwrap();
+        assert_eq!(older.profile(id).unwrap().endpoint, Endpoint::Local { command: "pwsh".into(), args: String::new(), directory: String::new() });
     }
 
     #[test]

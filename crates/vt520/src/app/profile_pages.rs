@@ -289,6 +289,30 @@ impl App {
         }
         let mut selected = self.pages.selected;
         let mut action: Option<ListAction> = None;
+        // Up and Down move the selection, unless a pop-up or a text field has the keyboard.
+        let mut moved = false;
+        let busy = self.pages.dialog.is_some() || self.picker.is_some() || self.pending.is_some() || self.confirm.is_some() || ui.ctx().egui_wants_keyboard_input();
+        if !busy && !self.lib.profiles.is_empty() {
+            let (down, up) = ui.ctx().input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowDown), i.consume_key(Modifiers::NONE, Key::ArrowUp)));
+            let ids: Vec<u64> = self.lib.profiles.iter().map(|p| p.id).collect();
+            let at = selected.and_then(|s| ids.iter().position(|&i| i == s));
+            let to = match (at, down, up) {
+                (None, true, _) | (None, _, true) => Some(0),
+                (Some(i), true, _) => Some((i + 1).min(ids.len() - 1)),
+                (Some(i), _, true) => Some(i.saturating_sub(1)),
+                _ => None,
+            };
+            if let Some(i) = to {
+                moved = selected != Some(ids[i]);
+                selected = Some(ids[i]);
+            }
+        }
+        // Enter connects to the selected profile.
+        if let (false, Some(id)) = (busy, selected) {
+            if dialog::enter_pressed(ui.ctx()) {
+                action = Some(ListAction::Connect(id));
+            }
+        }
         ui.strong("Profiles");
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -330,6 +354,10 @@ impl App {
                     let summary = p.endpoint.summary(&p.setup, &|host| users.for_host(host));
                     let cells = [(COLUMNS[0], p.name.as_str()), (COLUMNS[1], p.endpoint.kind().label()), (COLUMNS[2], summary.as_str())];
                     let r = table_row(ui, selected == Some(p.id), &cells, false, true);
+                    // Keep the row the arrow keys moved to in view.
+                    if moved && selected == Some(p.id) {
+                        r.scroll_to_me(None);
+                    }
                     if r.clicked() || r.secondary_clicked() {
                         selected = Some(p.id);
                     }
