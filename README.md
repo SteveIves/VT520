@@ -1,5 +1,12 @@
 # VT520 Emulator
 
+**THIS APPLICATION IS A WORK IN PROGRESS.** It has not reached what I consider to be a releasable
+1.0 state yet. Basic functionality is working, but a lot more testing is needed before it should
+be used in production scenarios. Feel free to give it a try, and report any problems that you find
+as an issue in this repository.
+
+---
+
 A software emulation of the DEC VT520 terminal, written in Rust. It is a tabbed desktop application
 that behaves like a VT520 in VT mode (the ASCII emulations and the VT525 colour features are not
 included), driven from a PC keyboard, and it connects to modern hosts as well as old ones. Windows
