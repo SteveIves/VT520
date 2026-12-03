@@ -11,6 +11,17 @@
   the keys, keyboard-interactive and password. Anything that needs the user is sent to the connect
   dialog as a question.
 
+Profiles (`profiles.rs`, UI in `app/profile_pages.rs` and `settings_ui.rs`). A profile is a name, an
+`Endpoint` (what to connect to), its own Set-Up `Settings` and its own `Prefs`. "Connection" means something
+actually connected (a tab), never a saved profile. `default-settings.json` and `default-preferences.json`
+are the defaults a new profile is copied from (a snapshot, as in PuTTY: later changes to the defaults do not
+reach existing profiles; they used to be settings.json and prefs.json and are renamed on start-up).
+`profiles.json` stores each profile's Set-Up as the values that differ from the factory settings. A tab keeps
+a copy of its profile's `Prefs` and the app refreshes it, and the terminal's config, when the profile is
+edited. A serial line's speed, word size, parity and stop bits are the Set-Up Communications values
+(`serial_line`), not separate profile fields; mark and space parity and a separate receive speed have no
+equivalent in the serial driver and are not used.
+
 Compatibility testing: esctest (GPL-2.0, run against the emulator through a pty; not copied in),
 vttest, and golden tests from the manual's examples. Where esctest's xterm expectations differ from
 the VT520 manual, the manual wins.

@@ -1,6 +1,7 @@
 //! One terminal session: a connection, the emulated terminal and its keyboard. No UI here, so the
 //! behaviour can be tested without a window.
 
+use crate::prefs::Prefs;
 use crate::ssh::{Question, QuestionKind};
 use crate::transport::{Connection, Event, Target};
 use std::io::Write;
@@ -26,6 +27,12 @@ struct Connecting {
 pub struct Session {
     connecting: Option<Connecting>,
     pub target: Target,
+    /// The saved connection this tab was opened from (0 if there is none any more), and its name,
+    /// which labels the tab until the host sets a window title.
+    pub profile: u64,
+    pub name: String,
+    /// This tab's Preferences: a copy of its connection's, kept in step by the app when they are edited.
+    pub prefs: Prefs,
     pub conn: Option<Connection>,
     pub term: Terminal,
     pub keyboard: Keyboard,
@@ -91,6 +98,9 @@ impl Session {
         Session {
             connecting: None,
             target,
+            profile: 0,
+            name: String::new(),
+            prefs: Prefs::default(),
             conn,
             term,
             keyboard: Keyboard::new(style),
@@ -135,10 +145,11 @@ impl Session {
 
     pub fn title(&self) -> String {
         let t = self.term.window_title();
+        let own = if self.name.is_empty() { self.target.label() } else { self.name.clone() };
         if self.is_connecting() {
-            format!("{} (connecting)", self.target.label())
+            format!("{own} (connecting)")
         } else if t.is_empty() {
-            self.target.label()
+            own
         } else {
             t.to_string()
         }
@@ -753,7 +764,7 @@ mod tests {
         assert!(s.needs_close_confirmation());
         // The same live connection, but labelled as a serial port: never asked about.
         let telnet = s.target.clone();
-        s.target = Target::Serial { port: "COM1".into(), baud: 9600 };
+        s.target = Target::Serial { port: "COM1".into(), line: crate::transport::SerialLine::default() };
         assert!(!s.needs_close_confirmation(), "serial is never asked about");
         s.target = Target::Local { command: String::new() };
         assert!(!s.needs_close_confirmation(), "nor is a local shell");

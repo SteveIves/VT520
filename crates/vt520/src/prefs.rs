@@ -1,5 +1,6 @@
 //! Application preferences: things that belong to this program rather than to the VT520's Set-Up
-//! (which models the real terminal's features). Stored as `prefs.json` next to the Set-Up file.
+//! (which models the real terminal's features). The defaults for new profiles are stored as
+//! `default-preferences.json`; each profile keeps its own copy in `profiles.json`.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -59,7 +60,7 @@ impl Prefs {
         std::fs::write(path, serde_json::to_string_pretty(self).unwrap_or_default())
     }
 
-    fn clamped(mut self) -> Prefs {
+    pub fn clamped(mut self) -> Prefs {
         self.font_height = self.font_height.clamp(MIN_FONT_HEIGHT, MAX_FONT_HEIGHT);
         self.bdf_scale = self.bdf_scale.clamp(1, 6);
         self

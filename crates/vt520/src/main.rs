@@ -5,13 +5,14 @@
 mod app;
 mod dialog;
 mod font;
-mod form;
 mod input;
 mod layout;
 mod prefs;
+mod profiles;
 mod render;
 mod selection;
 mod session;
+mod settings_ui;
 mod ssh;
 mod ssh_config;
 mod tabs;

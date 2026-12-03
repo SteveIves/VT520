@@ -27,11 +27,17 @@ is the first target.
   - **Telnet**, with option negotiation and window-size reporting.
   - **Serial** ports.
   - **A local shell.**
+- **Profiles.** The Profiles tab lists named, saved profiles, each with its own details (host, port
+  and user for SSH and Telnet; port, speed, word size, parity and stop bits for a serial line; the
+  program for a local shell), its own Set-Up and its own Preferences. Add, rename, copy and delete them
+  there. The **+** button opens a list of profiles to start a connection from in a new tab. New profiles
+  start as a copy of the defaults, which have their own Set-Up and Preferences pages on the Profiles tab.
 - **VT520 Set-Up.** The Set-Up pages (display, general, communications, keyboard, and so on) are
-  reproduced, changes apply and are saved at once, and the factory defaults can be restored.
-- **Preferences** for the application itself: how the terminal follows window resizing (scale the
-  font, or change rows and columns as PuTTY does), screen colour, a custom TrueType or BDF font,
-  UTF-8 decoding, closing tabs when the host disconnects, and logging of host traffic.
+  reproduced for each profile. Changes apply to its open tabs and are saved at once, and the factory
+  defaults can be restored. The Set-Up key opens the page for the profile of the current tab.
+- **Preferences**, also per profile: how the terminal follows window resizing (scale the font, or
+  change rows and columns as PuTTY does), screen colour, a custom TrueType or BDF font, UTF-8 decoding,
+  closing tabs when the host disconnects, and logging of host traffic.
 - **Everyday conveniences.** Selecting text copies it to the clipboard and right-click pastes.
   When a host drops a connection the tab offers Enter to reconnect or Escape to close it.
 
@@ -52,8 +58,10 @@ set by hand in the workspace `Cargo.toml`; the build number is counted automatic
 `build-number.txt` (not tracked by git, so a fresh checkout starts again at 1).
 
 Settings are kept as JSON files in `%APPDATA%\SteveIves\vt520` (`~/.config/SteveIves/vt520` on other
-systems): `settings.json` (Set-Up), `prefs.json` and `connections.json`. They are created on first
-run with every default written out, so they are easy to edit by hand.
+systems): `default-settings.json` and `default-preferences.json` (the defaults new profiles start from)
+and `profiles.json` (the saved profiles, each with the Set-Up values that differ from the factory
+settings and its Preferences). They are created on first run, with every default written out, so they
+are easy to edit by hand.
 
 ## Project layout
 

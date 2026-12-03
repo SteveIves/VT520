@@ -1,17 +1,20 @@
-//! The application window: tabs of sessions, the Set-Up and Preferences windows, the status line.
+//! The application window: tabs of sessions, the Profiles page, the status line.
+
+mod profile_pages;
 
 use crate::dialog;
 use crate::font::{wanted_characters, BitmapFont};
-use crate::form::{Form, Kind};
 use crate::input;
 use crate::layout;
-use crate::prefs::{Prefs, ResizeMode, MAX_FONT_HEIGHT, MIN_FONT_HEIGHT};
+use crate::prefs::{Prefs, ResizeMode};
+use crate::profiles::{Kind, Library};
 use crate::render::{self, Atlas, Colors, PaintOptions};
 use crate::selection::{self, Selection};
-use crate::tabs;
 use crate::session::Session;
 use crate::ssh::{Interaction, Question, QuestionKind};
+use crate::tabs;
 use crate::transport::{Connection, Target};
+use profile_pages::{EditTarget, Page, PageState, Picker, Section};
 use eframe::egui::{self, Pos2, Sense, Vec2};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -19,8 +22,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use vt520_core::Terminal;
 use vt520_keyboard::{LocalFunction, Style};
-use vt520_setup::settings::{Settings, SetupStore, Value};
-use vt520_setup::{Catalogue, Kind as SettingKind};
+use vt520_setup::settings::Settings;
+use vt520_setup::Catalogue;
 
 /// The VT520's character cell, which the built-in font is drawn at by default.
 const DEFAULT_CELL: (usize, usize) = (10, 20);
@@ -38,12 +41,11 @@ pub fn config_dir() -> PathBuf {
     config_base().join("SteveIves").join("vt520")
 }
 
-/// What fills the main area: a terminal, or one of the two settings pages.
+/// What fills the main area: a terminal, or the Profiles page.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
     Terminal,
-    Setup,
-    Prefs,
+    Profiles,
 }
 
 /// A question waiting for an answer before live connections are cut.
@@ -52,21 +54,26 @@ enum Confirm {
     /// Quit the application with this many connected sessions.
     Quit(usize),
     CloseTab(usize),
+    /// Delete the profile with this id.
+    DeleteProfile(u64),
 }
 
 pub struct App {
     cat: Catalogue,
-    store: SetupStore,
+    /// The factory Set-Up values, which saved profiles are stored relative to.
+    factory: Settings,
+    /// The saved profiles, and the defaults new ones start from (`default-settings.json`, `default-preferences.json`).
+    lib: Library,
     settings_path: PathBuf,
-    prefs: Prefs,
     prefs_path: PathBuf,
+    profiles_path: PathBuf,
     /// A user-supplied BDF font; `None` means the built-in font, redrawn at whatever size fits.
     user_font: Option<BitmapFont>,
     wanted: Vec<char>,
     /// TrueType data chosen in Preferences, drawn instead of the built-in font.
     ttf: Option<Vec<u8>>,
+    /// The font file the atlas was built from: the active tab's, which can differ from the next one's.
     loaded_font_file: String,
-    font_error: Option<String>,
     /// Characters already looked for in the font, so one the font lacks is not retried every frame.
     tried_glyphs: HashSet<char>,
     atlas_dirty: bool,
@@ -78,11 +85,12 @@ pub struct App {
     sessions: Vec<Session>,
     active: usize,
     view: View,
-    /// The Set-Up values as they were when the Set-Up tab was opened, for "Restore settings".
-    setup_snapshot: Option<Settings>,
-    setup_menu: String,
-    dialog: Option<Form>,
-    /// A connection being opened on a background thread, started from the dialog.
+    /// There was a tab last frame, so closing the last one can be noticed.
+    had_sessions: bool,
+    pages: PageState,
+    /// The pop-up the + button opens, to pick a profile to open a connection from.
+    picker: Option<Picker>,
+    /// A connection being opened on a background thread, started from the picker.
     pending: Option<Pending>,
     notice: Option<String>,
     // Window fitting.
@@ -98,57 +106,72 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> App {
         let cat = Catalogue::load();
-        let mut store = SetupStore::new(&cat);
+        let factory = Settings::factory(&cat);
         let dir = config_dir();
-        let settings_path = dir.join("settings.json");
-        let prefs_path = dir.join("prefs.json");
+        let settings_path = dir.join("default-settings.json");
+        let prefs_path = dir.join("default-preferences.json");
+        let profiles_path = dir.join("profiles.json");
         let mut notice = None;
+        // The defaults for new profiles: the Set-Up values and Preferences files. They used to be
+        // called settings.json and prefs.json; keep what is in them.
+        migrate_file(&dir.join("settings.json"), &settings_path);
+        migrate_file(&dir.join("prefs.json"), &prefs_path);
+        let mut default_setup = factory.clone();
         if settings_path.exists() {
-            match vt520_setup::settings::Settings::load_file(&cat, &store.factory, &settings_path) {
+            match Settings::load_file(&cat, &factory, &settings_path) {
                 Ok((s, errors)) => {
                     if !errors.is_empty() {
                         notice = Some(format!("{} saved setting(s) were ignored", errors.len()));
                     }
-                    store.saved = s.clone();
-                    store.current = s;
+                    default_setup = s;
                 }
                 Err(e) => notice = Some(format!("could not read settings: {e}")),
             }
         }
-        let prefs = Prefs::load(&prefs_path).unwrap_or_else(|e| {
+        let default_prefs = Prefs::load(&prefs_path).unwrap_or_else(|e| {
             notice = Some(format!("could not read preferences: {e}"));
             Prefs::default()
         });
         // First run: write every default out so the files can be edited by hand.
         if !settings_path.exists() {
-            let _ = store.saved.save_file(&settings_path);
+            let _ = default_setup.save_file(&settings_path);
         }
         if !prefs_path.exists() {
-            let _ = prefs.save(&prefs_path);
+            let _ = default_prefs.save(&prefs_path);
         }
-        let connections_path = dir.join("connections.json");
-        if !connections_path.exists() {
-            let _ = Form::default().save(&connections_path);
+        let mut lib = Library::new(default_setup, default_prefs);
+        match std::fs::read_to_string(&profiles_path) {
+            Ok(text) => match lib.load_profiles(&cat, &factory, &text) {
+                Ok(0) => {}
+                Ok(n) => notice = Some(format!("{n} saved profile setting(s) could not be read and were ignored")),
+                Err(e) => notice = Some(format!("could not read profiles: {e}")),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // First run: start with a profile that works everywhere.
+                lib.add("Local shell", Kind::Local);
+                let _ = write_file(&profiles_path, &lib.profiles_to_json(&factory));
+            }
+            Err(e) => notice = Some(format!("could not read profiles: {e}")),
         }
         let user_font = load_user_font(&dir, &mut notice);
         let wanted = wanted_characters();
-        let (ttf, font_error) = load_ttf(&prefs.font_file);
+        let ttf = load_ttf(&lib.default_prefs.font_file).0;
         let atlas = match (&user_font, &ttf) {
             (Some(f), None) => Atlas::new(&cc.egui_ctx, f),
             _ => Atlas::new(&cc.egui_ctx, &builtin_font(ttf.as_deref(), DEFAULT_CELL, &wanted)),
         };
-        let loaded_font_file = prefs.font_file.clone();
-        let app = App {
+        let loaded_font_file = lib.default_prefs.font_file.clone();
+        App {
             cat,
-            store,
+            factory,
+            lib,
             settings_path,
-            prefs,
             prefs_path,
+            profiles_path,
             user_font,
             wanted,
             ttf,
             loaded_font_file,
-            font_error,
             tried_glyphs: HashSet::new(),
             atlas_dirty: false,
             selection: None,
@@ -157,10 +180,11 @@ impl App {
             atlas,
             sessions: Vec::new(),
             active: 0,
-            view: View::Terminal,
-            setup_snapshot: None,
-            setup_menu: "main".into(),
-            dialog: None,
+            // Nothing is open at start-up, so begin on the list of profiles to open.
+            view: View::Profiles,
+            had_sessions: false,
+            pages: PageState::default(),
+            picker: None,
             pending: None,
             notice,
             chrome: Vec2::new(16.0, 90.0),
@@ -168,23 +192,28 @@ impl App {
             last_grid: (0, 0),
             last_cell: (0, 0),
             last_active: 0,
-        };
-        app
+        }
+    }
+
+    /// Preferences of the tab being shown, or the defaults when there is none.
+    fn active_prefs(&self) -> &Prefs {
+        self.sessions.get(self.active).map_or(&self.lib.default_prefs, |s| &s.prefs)
     }
 
     /// Start opening a connection without blocking the window. `poll_pending` finishes the job.
     /// With `reuse`, the connection replaces the ended one in that tab instead of opening a new tab.
-    fn start_connect(&mut self, ctx: &egui::Context, target: Target, reuse: Option<usize>) {
+    /// `profile` is the profile it belongs to; its Set-Up shapes the new terminal.
+    fn start_connect(&mut self, ctx: &egui::Context, profile: u64, target: Target, reuse: Option<usize>) {
         let (term, cols, rows) = match reuse.and_then(|i| self.sessions.get(i)) {
             Some(s) => (None, s.term.cols() as u16, s.term.rows() as u16),
             None => {
-                let t = Terminal::with_config(self.store.current.terminal_config());
+                let t = Terminal::with_config(self.lib.setup(profile).terminal_config());
                 let (c, r) = (t.cols() as u16, t.rows() as u16);
                 (Some(t), c, r)
             }
         };
         let (rx, questions) = spawn_open(ctx, target.clone(), cols, rows);
-        self.pending = Some(Pending { target, term, reuse, rx, questions, question: None, answer: String::new() });
+        self.pending = Some(Pending { profile, target, term, reuse, rx, questions, question: None, answer: String::new() });
     }
 
     fn poll_pending(&mut self) {
@@ -202,8 +231,8 @@ impl App {
         let Some(p) = self.pending.take() else { return };
         match (outcome, p.term, p.reuse) {
             (Ok(conn), Some(term), _) => {
-                self.add_session(Session::with_connection(p.target, conn, term, Style::IbmPc));
-                self.dialog = None;
+                self.add_session(Session::with_connection(p.target, conn, term, Style::IbmPc), p.profile);
+                self.picker = None;
             }
             (Ok(conn), None, Some(i)) => {
                 // The tab may have been closed or replaced while we waited; then the connection is dropped.
@@ -218,7 +247,7 @@ impl App {
                 }
             }
             (Err(e), _, None) => {
-                if let Some(d) = self.dialog.as_mut() {
+                if let Some(d) = self.picker.as_mut() {
                     d.error = Some(e);
                 }
             }
@@ -226,15 +255,15 @@ impl App {
     }
 
     /// Whether this connection asks its questions in the terminal rather than in a dialog.
-    fn asks_in_terminal(&self, target: &Target) -> bool {
-        self.prefs.ssh_prompts_in_terminal && matches!(target, Target::Ssh { .. })
+    fn asks_in_terminal(prefs: &Prefs, target: &Target) -> bool {
+        prefs.ssh_prompts_in_terminal && matches!(target, Target::Ssh { .. })
     }
 
     /// Open a tab straight away; it shows the progress and asks its questions itself.
-    fn open_in_tab(&mut self, ctx: &egui::Context, target: Target) {
-        let term = Terminal::with_config(self.store.current.terminal_config());
+    fn open_in_tab(&mut self, ctx: &egui::Context, profile: u64, target: Target) {
+        let term = Terminal::with_config(self.lib.setup(profile).terminal_config());
         let (outcome, questions) = spawn_open(ctx, target.clone(), term.cols() as u16, term.rows() as u16);
-        self.add_session(Session::connecting(target, term, Style::IbmPc, outcome, questions));
+        self.add_session(Session::connecting(target, term, Style::IbmPc, outcome, questions), profile);
     }
 
     /// Carry out what the user did in the connecting panel.
@@ -252,9 +281,9 @@ impl App {
         }
     }
 
-    /// A small window for connections not started from the dialog (reconnecting a tab).
+    /// A small window for connections not started from the picker (reconnecting a tab).
     fn connecting_window(&mut self, ctx: &egui::Context) {
-        if self.dialog.is_some() {
+        if self.picker.is_some() {
             return;
         }
         let Some(p) = self.pending.as_mut() else { return };
@@ -267,16 +296,22 @@ impl App {
         }
     }
 
-    fn add_session(&mut self, mut s: Session) {
-        s.term.set_utf8(self.prefs.utf8);
+    /// Show a new tab for a connection opened from `profile`. The tab takes a copy of the
+    /// profile's Preferences.
+    fn add_session(&mut self, mut s: Session, profile: u64) {
+        s.profile = profile;
+        s.prefs = self.lib.profile(profile).map_or_else(|| self.lib.default_prefs.clone(), |p| p.prefs.clone());
+        s.name = self.lib.profile(profile).map(|p| p.name.clone()).unwrap_or_default();
+        s.term.set_utf8(s.prefs.utf8);
         let dir = config_dir();
         let _ = std::fs::create_dir_all(&dir);
         s.print_file = Some(dir.join("print.txt"));
-        if self.prefs.trace {
+        if s.prefs.trace {
             s.start_trace(&dir.join("trace.log"));
         }
         self.sessions.push(s);
         self.active = self.sessions.len() - 1;
+        self.view = View::Terminal;
     }
 
     fn close(&mut self, i: usize) {
@@ -286,43 +321,22 @@ impl App {
         }
     }
 
-    fn apply_config(&mut self) {
-        let cfg = self.store.current.terminal_config();
-        if let Some(s) = self.sessions.get_mut(self.active) {
-            s.term.set_config(cfg);
-        }
-    }
-
-    fn save_prefs(&mut self) {
-        if let Err(e) = self.prefs.save(&self.prefs_path) {
-            self.notice = Some(format!("could not save preferences: {e}"));
-        }
-    }
-
-    /// Show a page. Opening Set-Up takes the snapshot that "Restore settings" returns to.
-    fn open_view(&mut self, v: View) {
-        if v == View::Setup && self.view != View::Setup {
-            self.setup_snapshot = Some(self.store.current.clone());
-        }
-        self.view = v;
-    }
-
-    /// Set-Up changes take effect and are saved at once; there is no separate save step.
-    fn autosave_setup(&mut self) {
-        self.store.save();
-        let _ = std::fs::create_dir_all(config_dir());
-        if let Err(e) = self.store.saved.save_file(&self.settings_path) {
-            self.notice = Some(format!("could not save settings: {e}"));
-        }
+    /// Open the page that edits a profile's (or the defaults') details, Set-Up or Preferences.
+    fn open_edit(&mut self, target: EditTarget, section: Section) {
+        self.pages.page = Page::Edit(target, section);
+        self.view = View::Profiles;
     }
 
     fn local_function(&mut self, f: LocalFunction) {
         match f {
             LocalFunction::SetUp => {
-                if self.view == View::Setup {
+                if self.view == View::Profiles && matches!(self.pages.page, Page::Edit(_, Section::SetUp)) {
                     self.view = View::Terminal;
                 } else {
-                    self.open_view(View::Setup);
+                    // The Set-Up key edits the Set-Up of the profile of the active tab.
+                    let id = self.sessions.get(self.active).map_or(0, |s| s.profile);
+                    let target = if self.lib.profile(id).is_some() { EditTarget::Profile(id) } else { EditTarget::Defaults };
+                    self.open_edit(target, Section::SetUp);
                 }
             }
             LocalFunction::SessionForward if !self.sessions.is_empty() => self.active = (self.active + 1) % self.sessions.len(),
@@ -335,7 +349,7 @@ impl App {
 
     /// A pop-up dialog is open: it is modal, so the terminal must not see the keyboard.
     fn modal_open(&self) -> bool {
-        self.confirm.is_some() || self.dialog.is_some() || self.pending.is_some()
+        self.confirm.is_some() || self.picker.is_some() || self.pending.is_some() || self.pages.dialog.is_some()
     }
 
     fn handle_input(&mut self, ctx: &egui::Context) {
@@ -374,208 +388,27 @@ impl App {
         }
     }
 
-    fn new_connection_window(&mut self, ctx: &egui::Context) {
-        let waiting = self.pending.is_some();
-        let Some(d) = self.dialog.as_mut() else { return };
-        // Enter connects (the default button) and Escape cancels. While a connection is being
-        // opened the progress panel takes those keys instead.
-        let (enter, escape) = if waiting { (false, false) } else { (dialog::enter_pressed(ctx), dialog::escape_pressed(ctx)) };
-        let mut connect = enter;
-        let mut cancel = escape;
-        let mut panel = None;
-        dialog::modal(ctx, "new-connection", "New connection", |ui| {
-            // The entries are locked while a connection is being opened.
-            ui.add_enabled_ui(!waiting, |ui| {
-            let was = d.kind;
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut d.kind, Kind::Ssh, "SSH");
-                ui.selectable_value(&mut d.kind, Kind::Telnet, "Telnet");
-                ui.selectable_value(&mut d.kind, Kind::Serial, "Serial");
-                ui.selectable_value(&mut d.kind, Kind::Local, "Local");
-            });
-            if d.kind != was {
-                // An error belongs to the connection type it came from.
-                d.error = None;
-            }
-            let kind = d.kind;
-            egui::Grid::new("new-conn").num_columns(2).show(ui, |ui| match kind {
-                Kind::Local => {
-                    ui.label("Program");
-                    ui.text_edit_singleline(&mut d.local.command).on_hover_text("Empty: your default shell");
-                    ui.end_row();
-                }
-                Kind::Ssh => {
-                    ui.label("User");
-                    ui.text_edit_singleline(&mut d.ssh.user);
-                    ui.end_row();
-                    host_and_port(ui, &mut d.ssh.host, &mut d.ssh.port, "Default 22");
-                }
-                Kind::Telnet => host_and_port(ui, &mut d.telnet.host, &mut d.telnet.port, "Default 23"),
-                Kind::Serial => {
-                    ui.label("Port");
-                    ui.text_edit_singleline(&mut d.serial.port);
-                    ui.end_row();
-                    ui.label("Baud");
-                    ui.text_edit_singleline(&mut d.serial.baud);
-                    ui.end_row();
-                }
-            });
-            });
-            if let Some(e) = &d.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, e);
-            }
-            if let Some(p) = self.pending.as_mut() {
-                panel = pending_panel(ui, p);
-            } else {
-                dialog::buttons(ui, |ui| {
-                    if dialog::default_button(ui, "Connect").clicked() {
-                        connect = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        cancel = true;
-                    }
-                });
-            }
-        });
-        if let Some(a) = panel {
-            self.apply_panel(a);
-        } else if connect {
-            match d.target() {
-                Ok(t) => {
-                    // Remember what was entered, whether or not the connection succeeds.
-                    let _ = d.save(&config_dir().join("connections.json"));
+    /// Open a connection from the profile `id` (the picker shows the progress and any error).
+    fn connect_profile(&mut self, ctx: &egui::Context, id: u64) {
+        let Some(p) = self.lib.profile(id) else { return };
+        match p.endpoint.target(&p.setup) {
+            Ok(t) => {
+                let in_tab = Self::asks_in_terminal(&p.prefs, &t);
+                if let Some(d) = self.picker.as_mut() {
                     d.error = None;
-                    if self.asks_in_terminal(&t) {
-                        self.open_in_tab(ctx, t);
-                        self.dialog = None;
-                    } else {
-                        self.start_connect(ctx, t, None);
-                    }
                 }
-                Err(e) => d.error = Some(e),
-            }
-        } else if cancel {
-            // Cancelling also keeps what was typed.
-            let _ = d.save(&config_dir().join("connections.json"));
-            self.dialog = None;
-            self.pending = None;
-        }
-    }
-
-    /// The Set-Up tab's body. Changes apply to the active session and are saved at once.
-    /// "Restore settings" returns to how things were when the tab was opened.
-    fn setup_body(&mut self, ui: &mut egui::Ui) {
-        let mut changed = false;
-        let mut action: Option<String> = None;
-        let mut menus: Vec<String> = Vec::new();
-        for s in self.cat.in_scope() {
-            if !menus.contains(&s.menu) {
-                menus.push(s.menu.clone());
-            }
-        }
-        // The Modem tab and the serial line settings only mean something for a serial connection.
-        let serial = self.sessions.get(self.active).is_some_and(|s| matches!(s.target, Target::Serial { .. }));
-        if !serial && serial_only_menu(&self.setup_menu) {
-            self.setup_menu = "main".into();
-        }
-        let style = tabs::TabStyle::for_window(ui);
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            ui.horizontal_wrapped(|ui| {
-                for m in &menus {
-                    let enabled = serial || !serial_only_menu(m);
-                    let r = tabs::tab(ui, &m.replace('_', " "), self.setup_menu == *m, enabled, false, &style);
-                    if r.clicked {
-                        self.setup_menu = m.clone();
-                    }
-                    if !enabled {
-                        if let Some(resp) = r.response {
-                            resp.on_hover_text("Serial connections only");
-                        }
-                    }
-                }
-            });
-        });
-        ui.add_space(8.0);
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            for s in self.cat.in_scope().filter(|s| s.menu == self.setup_menu && !hidden_setting(&s.id)) {
-                ui.add_enabled_ui(serial || !serial_only_setting(&s.id), |ui| match s.kind {
-                    SettingKind::Bool => {
-                        let mut v = self.store.current.get_bool(&s.id).unwrap_or(false);
-                        if ui.checkbox(&mut v, &s.label).changed() && self.store.current.set(&self.cat, &s.id, v).is_ok() {
-                            changed = true;
-                        }
-                    }
-                    SettingKind::Enum => {
-                        let cur = self.store.current.get_text(&s.id).unwrap_or("").to_string();
-                        ui.horizontal(|ui| {
-                            ui.label(&s.label);
-                            egui::ComboBox::from_id_salt(&s.id).selected_text(cur.clone()).show_ui(ui, |ui| {
-                                for c in &s.choices {
-                                    if ui.selectable_label(&cur == c, c).clicked()
-                                        && self.store.current.set(&self.cat, &s.id, c.as_str()).is_ok()
-                                    {
-                                        changed = true;
-                                    }
-                                }
-                            });
-                        });
-                    }
-                    SettingKind::Text => {
-                        let mut v = self.store.current.get_text(&s.id).unwrap_or("").to_string();
-                        ui.horizontal(|ui| {
-                            ui.label(&s.label);
-                            if ui.text_edit_singleline(&mut v).changed()
-                                && self.store.current.set(&self.cat, &s.id, Value::Text(v)).is_ok()
-                            {
-                                changed = true;
-                            }
-                        });
-                    }
-                    SettingKind::Action => {
-                        let hover = if s.id == "restore_settings" {
-                            "Go back to the settings as they were when this tab was opened"
-                        } else {
-                            ""
-                        };
-                        if ui.button(&s.label).on_hover_text(hover).clicked() {
-                            action = Some(s.id.clone());
-                        }
-                    }
-                    SettingKind::Dialog | SettingKind::Group => {
-                        ui.label(format!("{} (not editable here yet)", s.label));
-                    }
-                })
-                .response
-                .on_disabled_hover_text("Serial connections only");
-            }
-        });
-        match action.as_deref() {
-            Some("clear_display") => {
-                if let Some(s) = self.sessions.get_mut(self.active) {
-                    s.term.feed(b"\x1b[2J\x1b[H");
+                if in_tab {
+                    self.open_in_tab(ctx, id, t);
+                    self.picker = None;
+                } else {
+                    self.start_connect(ctx, id, t, None);
                 }
             }
-            Some("reset_session") => {
-                if let Some(s) = self.sessions.get_mut(self.active) {
-                    s.local(LocalFunction::HardReset);
+            Err(e) => {
+                if let Some(d) = self.picker.as_mut() {
+                    d.error = Some(e);
                 }
             }
-            Some("restore_settings") => {
-                if let Some(snapshot) = self.setup_snapshot.clone() {
-                    self.store.current = snapshot;
-                    changed = true;
-                }
-            }
-            Some("restore_factory_defaults") => {
-                self.store.restore_factory();
-                changed = true;
-            }
-            _ => {}
-        }
-        if changed {
-            self.apply_config();
-            self.autosave_setup();
         }
     }
 
@@ -596,6 +429,13 @@ impl App {
         let (text, title) = match question {
             Confirm::Quit(1) => ("1 connection is open and will be closed.".to_string(), "Close connection?"),
             Confirm::Quit(n) => (format!("{n} connections are open and will be closed."), "Close connections?"),
+            Confirm::DeleteProfile(id) => match self.lib.profile(id) {
+                Some(p) => (format!("Delete the profile \"{}\"? Tabs that are open from it stay open.", p.name), "Delete profile?"),
+                None => {
+                    self.confirm = None;
+                    return;
+                }
+            },
             Confirm::CloseTab(i) => match self.sessions.get(i) {
                 Some(s) => (format!("\"{}\" is connected. Closing the tab ends the connection.", s.title()), "Close connection?"),
                 None => {
@@ -631,92 +471,9 @@ impl App {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     Confirm::CloseTab(i) => self.close(i),
+                    Confirm::DeleteProfile(id) => self.delete_profile(id),
                 }
             }
-        }
-    }
-
-    /// The Preferences tab's body. Every change is saved at once.
-    fn prefs_body(&mut self, ui: &mut egui::Ui) {
-        let before = self.prefs.clone();
-        let has_user_font = self.user_font.is_some();
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.strong("When the window is resized");
-            ui.radio_value(&mut self.prefs.resize, ResizeMode::ScaleFont, "Scale the font to fill the window");
-            ui.radio_value(&mut self.prefs.resize, ResizeMode::ChangeSize, "Change the number of rows and columns");
-            if self.prefs.resize == ResizeMode::ChangeSize {
-                ui.indent("fixed-font", |ui| {
-                    if has_user_font {
-                        ui.horizontal(|ui| {
-                            ui.label("Font magnification");
-                            ui.add(egui::DragValue::new(&mut self.prefs.bdf_scale).range(1..=6));
-                        });
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.label("Font height (pixels)");
-                            ui.add(egui::DragValue::new(&mut self.prefs.font_height).range(MIN_FONT_HEIGHT..=MAX_FONT_HEIGHT));
-                        });
-                    }
-                });
-            }
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.label("Screen colour");
-                egui::ComboBox::from_id_salt("colors").selected_text(self.prefs.colors.clone()).show_ui(ui, |ui| {
-                    for c in ["white", "green", "amber"] {
-                        ui.selectable_value(&mut self.prefs.colors, c.to_string(), c);
-                    }
-                });
-            });
-            ui.separator();
-            ui.strong("Font");
-            ui.horizontal(|ui| {
-                ui.label("TrueType file");
-                ui.add(egui::TextEdit::singleline(&mut self.prefs.font_file).desired_width(260.0).hint_text("empty: built-in font"));
-            });
-            ui.small("A monospace font, e.g. a Nerd Font for Oh My Posh prompts. Windows keeps yours in %LOCALAPPDATA%/Microsoft/Windows/Fonts.");
-            if let Some(e) = &self.font_error {
-                ui.colored_label(egui::Color32::LIGHT_RED, e);
-            }
-            ui.separator();
-            ui.strong("Text encoding");
-            ui.checkbox(&mut self.prefs.utf8, "Decode host text as UTF-8");
-            ui.small(
-                "Bytes that are not valid UTF-8 are still shown as VT520 8-bit text, so older hosts keep working. \
-                 Turn it off for a host that uses accented characters and where you type them: with it on, \
-                 typed accents are sent as UTF-8.",
-            );
-            ui.separator();
-            ui.strong("Connections");
-            ui.checkbox(&mut self.prefs.close_on_disconnect, "Close a tab when the host closes its connection");
-            ui.small("Otherwise the tab stays open showing the end of the session; press Enter in it to reconnect or Escape to close it. Applies to shells and serial ports ending too.");
-            ui.checkbox(&mut self.prefs.ssh_prompts_in_terminal, "Ask for SSH passwords and host keys in the terminal");
-            ui.small("Like PuTTY: the tab opens at once and the prompts appear in it. Otherwise a dialog asks. Escape or Ctrl+C cancels a prompt.");
-            ui.separator();
-            ui.checkbox(&mut self.prefs.trace, "Log host traffic (for new connections)");
-            ui.small(format!("Written to {}", config_dir().join("trace.log").display()));
-            ui.separator();
-            ui.small(format!("VT520 version {}", crate::VERSION));
-            ui.small(match &self.user_font {
-                Some(_) => "Font: user BDF file".to_string(),
-                None => format!("Font: built-in. Put a BDF file at {} to use it.", config_dir().join("font.bdf").display()),
-            });
-        });
-        if self.prefs != before {
-            self.save_prefs();
-        }
-        if self.prefs.utf8 != before.utf8 {
-            // The one UTF-8 setting governs every open tab as well as new ones.
-            for s in &mut self.sessions {
-                s.term.set_utf8(self.prefs.utf8);
-            }
-        }
-        if self.prefs.font_file != self.loaded_font_file {
-            self.loaded_font_file = self.prefs.font_file.clone();
-            let (ttf, err) = load_ttf(&self.prefs.font_file);
-            self.ttf = ttf;
-            self.font_error = err;
-            self.atlas_dirty = true;
         }
     }
 
@@ -726,16 +483,27 @@ impl App {
     fn fit(&mut self, ctx: &egui::Context, avail: Vec2) -> usize {
         let ppp = ctx.pixels_per_point();
         let avail_px = avail * ppp;
+        // Each tab has its own Preferences, so the font follows the tab being shown.
+        let prefs = self.sessions[self.active].prefs.clone();
+        if prefs.font_file != self.loaded_font_file {
+            self.loaded_font_file = prefs.font_file.clone();
+            let (ttf, err) = load_ttf(&prefs.font_file);
+            if let Some(e) = err {
+                self.notice = Some(format!("font: {e}"));
+            }
+            self.ttf = ttf;
+            self.atlas_dirty = true;
+        }
         let (cols, rows) = {
             let t = &self.sessions[self.active].term;
             (t.cols(), t.rows())
         };
-        let change = self.prefs.resize == ResizeMode::ChangeSize;
+        let change = prefs.resize == ResizeMode::ChangeSize;
         let bdf = if self.ttf.is_some() { None } else { self.user_font.as_ref() };
         let (cell, mag) = match bdf {
             None => {
                 let c = if change {
-                    layout::builtin_cell(self.prefs.font_height)
+                    layout::builtin_cell(prefs.font_height)
                 } else {
                     layout::fit_builtin_cell(avail_px.x, avail_px.y, cols, rows)
                 };
@@ -743,7 +511,7 @@ impl App {
             }
             Some(f) => {
                 let c = (f.cell_w, f.cell_h);
-                (c, if change { self.prefs.bdf_scale } else { layout::fit_int_scale(avail_px.x, avail_px.y, c, cols, rows) })
+                (c, if change { prefs.bdf_scale } else { layout::fit_int_scale(avail_px.x, avail_px.y, c, cols, rows) })
             }
         };
         if bdf.is_none() && ((self.atlas.cell_w, self.atlas.cell_h) != cell || self.atlas_dirty) {
@@ -792,7 +560,7 @@ impl App {
         let mag = self.fit(&ctx, avail);
         let ppp = ctx.pixels_per_point();
         let s = &self.sessions[self.active];
-        let colors = Colors::by_name(&self.prefs.colors);
+        let colors = Colors::by_name(&s.prefs.colors);
         let scale = mag as f32 / ppp;
         let size = render::grid_size(&self.atlas, s.term.cols(), s.term.rows(), scale);
         let (area, response) = ui.allocate_exact_size(avail, Sense::click_and_drag());
@@ -888,30 +656,19 @@ fn builtin_font(ttf: Option<&[u8]>, cell: (usize, usize), wanted: &[char]) -> Bi
         .unwrap_or_else(|| BitmapFont::builtin(cell.0, cell.1, wanted.iter().copied()))
 }
 
-/// The host and port rows shared by SSH and Telnet.
-fn host_and_port(ui: &mut egui::Ui, host: &mut String, port: &mut String, port_hint: &str) {
-    ui.label("Host");
-    ui.text_edit_singleline(host);
-    ui.end_row();
-    ui.label("Port");
-    ui.text_edit_singleline(port).on_hover_text(port_hint);
-    ui.end_row();
+/// Move a file to its new name, unless there is one under the new name already.
+fn migrate_file(old: &std::path::Path, new: &std::path::Path) {
+    if old.exists() && !new.exists() {
+        let _ = std::fs::rename(old, new);
+    }
 }
 
-/// Catalogue entries the Set-Up tab leaves out: saving is automatic, and the tab has its own close.
-fn hidden_setting(id: &str) -> bool {
-    matches!(id, "save_settings" | "exit_setup")
-}
-
-/// The Set-Up menu that only applies to serial connections.
-fn serial_only_menu(menu: &str) -> bool {
-    menu == "modem"
-}
-
-/// Settings of the serial line itself, as opposed to terminal behaviour that applies to any
-/// connection (local echo, answerback, flow control and so on).
-fn serial_only_setting(id: &str) -> bool {
-    matches!(id, "comm_port_select" | "comm_word_size" | "comm_parity" | "comm_stop_bits" | "transmit_speed" | "receive_speed")
+/// Write a file in the config folder, creating the folder if need be.
+fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, text)
 }
 
 /// A BDF font from `VT520_FONT` or `font.bdf` in the config folder, if there is one.
@@ -950,6 +707,8 @@ fn spawn_open(ctx: &egui::Context, target: Target, cols: u16, rows: u16) -> (Rec
 
 /// A connection being opened on a background thread.
 struct Pending {
+    /// The profile being opened.
+    profile: u64,
     target: Target,
     /// The terminal for a new tab; none when an ended tab is being reconnected (that is `reuse`).
     term: Option<Terminal>,
@@ -1019,19 +778,18 @@ impl eframe::App for App {
         for i in 0..self.sessions.len() {
             if std::mem::take(&mut self.sessions[i].want_reconnect) {
                 let target = self.sessions[i].target.clone();
-                if self.asks_in_terminal(&target) {
+                if Self::asks_in_terminal(&self.sessions[i].prefs, &target) {
                     let (cols, rows) = (self.sessions[i].term.cols() as u16, self.sessions[i].term.rows() as u16);
                     let (outcome, questions) = spawn_open(&ctx, target, cols, rows);
                     self.sessions[i].begin_connect(outcome, questions);
                 } else if self.pending.is_none() {
-                    self.start_connect(&ctx, target, Some(i));
+                    self.start_connect(&ctx, self.sessions[i].profile, target, Some(i));
                 }
             }
         }
         // Tabs that asked to go (Escape after the connection ended), and ended ones when the
         // preference says to close them.
-        let close_ended = self.prefs.close_on_disconnect;
-        while let Some(i) = self.sessions.iter().position(|s| s.want_close || (close_ended && s.host_closed)) {
+        while let Some(i) = self.sessions.iter().position(|s| s.want_close || (s.prefs.close_on_disconnect && s.host_closed)) {
             self.sessions.remove(i);
             if i < self.active {
                 self.active -= 1;
@@ -1045,32 +803,30 @@ impl eframe::App for App {
         egui::Panel::top("tabs").frame(strip).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.horizontal(|ui| {
-                let mut go_to = None;
+                let mut go_to = false;
                 let mut leave_page = false;
-                // Set-Up and Preferences are tabs at the right end; connections fill the rest.
+                // The Profiles page is a tab at the right end; the open connections fill the rest.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let page_style = tabs::TabStyle::for_window(ui);
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    for (view, label) in [(View::Prefs, "Preferences"), (View::Setup, "Set-Up")] {
-                        let selected = self.view == view;
-                        // The selected page's tab carries the close button.
-                        let r = tabs::tab(ui, label, selected, true, selected, &page_style);
-                        if r.clicked {
-                            go_to = Some(view);
-                        }
-                        if r.closed {
-                            leave_page = true;
-                        }
+                    let selected = self.view == View::Profiles;
+                    // The selected page's tab carries the close button.
+                    let r = tabs::tab(ui, "Profiles", selected, true, selected, &page_style);
+                    if r.clicked {
+                        go_to = true;
+                    }
+                    if r.closed {
+                        leave_page = true;
                     }
                     ui.separator();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         egui::ScrollArea::horizontal().id_salt("tab-scroll").auto_shrink([false, true]).show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 if ui.button("+").on_hover_text("New connection").clicked() {
-                                    self.dialog = Some(Form::load(&config_dir().join("connections.json")));
+                                    self.picker = Some(Picker::new(&self.lib, self.pages.selected));
                                 }
                                 let mut close = None;
-                                let tab_style = tabs::TabStyle::over(ui, Colors::by_name(&self.prefs.colors).background);
+                                let tab_style = tabs::TabStyle::over(ui, Colors::by_name(&self.active_prefs().colors).background);
                                 ui.spacing_mut().item_spacing.x = 0.0;
                                 for (i, s) in self.sessions.iter().enumerate() {
                                     let mut label = s.title();
@@ -1098,8 +854,8 @@ impl eframe::App for App {
                         });
                     });
                 });
-                if let Some(v) = go_to {
-                    self.open_view(v);
+                if go_to {
+                    self.view = View::Profiles;
                 }
                 if leave_page {
                     self.view = View::Terminal;
@@ -1130,50 +886,29 @@ impl eframe::App for App {
             });
         });
 
+        // When the last tab goes (closed here, or by the host), there is nothing to show but the list.
+        if self.sessions.is_empty() && self.had_sessions {
+            self.view = View::Profiles;
+            self.pages.page = Page::List;
+        }
+        self.had_sessions = !self.sessions.is_empty();
+
         match self.view {
             View::Terminal => {
                 egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.central(ui));
             }
-            View::Setup | View::Prefs => {
+            View::Profiles => {
                 // The page shares the selected tab's colour, so the tab and the page read as one.
                 let page = egui::Frame::new().fill(ui.visuals().window_fill).inner_margin(egui::Margin::same(12));
-                egui::CentralPanel::default().frame(page).show(ui, |ui| {
-                    if self.view == View::Setup {
-                        self.setup_body(ui);
-                    } else {
-                        self.prefs_body(ui);
-                    }
-                });
+                egui::CentralPanel::default().frame(page).show(ui, |ui| self.profiles_body(ui));
             }
         }
 
-        self.new_connection_window(&ctx);
+        self.picker_window(&ctx);
+        self.list_dialogs(&ctx);
         self.connecting_window(&ctx);
         self.check_quit(&ctx);
         self.confirm_window(&ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn serial_only_ids_exist_in_the_catalogue() {
-        let cat = Catalogue::load();
-        for id in ["comm_port_select", "comm_word_size", "comm_parity", "comm_stop_bits", "transmit_speed", "receive_speed"] {
-            let st = cat.get(id).unwrap_or_else(|| panic!("{id} is not in the catalogue"));
-            assert!(serial_only_setting(id) && st.menu == "communication");
-        }
-        // Behaviour that applies to every connection stays available.
-        for id in ["local_echo", "answerback_message", "transmit_flow_control", "half_duplex"] {
-            assert!(!serial_only_setting(id));
-        }
-        assert!(cat.settings.iter().filter(|s| s.menu == "modem").count() > 0 && serial_only_menu("modem"));
-        for id in ["save_settings", "exit_setup"] {
-            assert!(cat.get(id).is_some() && hidden_setting(id), "{id} should exist and be hidden");
-        }
-        assert!(cat.get("restore_settings").is_some() && !hidden_setting("restore_settings"));
     }
 }

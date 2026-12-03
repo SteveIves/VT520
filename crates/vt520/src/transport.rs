@@ -10,12 +10,50 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Parity of a serial line. The serial driver offers these three; the VT520's mark, space and
+/// "unchecked" choices have no equivalent there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Parity {
+    None,
+    Even,
+    Odd,
+}
+
+/// How a serial port is configured: speed, word size, parity and stop bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SerialLine {
+    pub baud: u32,
+    /// 7 or 8.
+    pub data_bits: u8,
+    pub parity: Parity,
+    /// 1 or 2.
+    pub stop_bits: u8,
+}
+
+impl Default for SerialLine {
+    fn default() -> Self {
+        SerialLine { baud: 9600, data_bits: 8, parity: Parity::None, stop_bits: 1 }
+    }
+}
+
+impl SerialLine {
+    /// The usual shorthand, such as "9600 8N1".
+    pub fn label(&self) -> String {
+        let p = match self.parity {
+            Parity::None => 'N',
+            Parity::Even => 'E',
+            Parity::Odd => 'O',
+        };
+        format!("{} {}{}{}", self.baud, self.data_bits, p, self.stop_bits)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// A program run on a local pseudo-terminal (an empty command means the default shell).
     Local { command: String },
     Telnet { host: String, port: u16 },
-    Serial { port: String, baud: u32 },
+    Serial { port: String, line: SerialLine },
     /// SSH, with the built-in client (see `ssh.rs`). `user` may be empty: the local user name is used.
     Ssh { user: String, host: String, port: u16 },
 }
@@ -26,7 +64,7 @@ impl Target {
             Target::Local { command } if command.is_empty() => "Local shell".into(),
             Target::Local { command } => command.clone(),
             Target::Telnet { host, port } => format!("{host}:{port}"),
-            Target::Serial { port, baud } => format!("{port} @ {baud}"),
+            Target::Serial { port, line } => format!("{port} {}", line.label()),
             Target::Ssh { user, host, port } => {
                 let who = if user.is_empty() { host.clone() } else { format!("{user}@{host}") };
                 if *port == 22 { format!("ssh {who}") } else { format!("ssh {who}:{port}") }
@@ -88,7 +126,7 @@ impl Connection {
             Target::Local { .. } => open_local(target, cols, rows),
             Target::Ssh { user, host, port } => crate::ssh::open(&user, &host, port, cols, rows, ask),
             Target::Telnet { host, port } => open_telnet(&host, port, cols, rows),
-            Target::Serial { port, baud } => open_serial(&port, baud),
+            Target::Serial { port, line } => open_serial(&port, line),
         }
     }
 
@@ -275,8 +313,15 @@ fn open_telnet(host: &str, port: u16, cols: u16, rows: u16) -> Result<Connection
     })
 }
 
-fn open_serial(port: &str, baud: u32) -> Result<Connection, String> {
-    let sp = serialport::new(port, baud)
+fn open_serial(port: &str, line: SerialLine) -> Result<Connection, String> {
+    let sp = serialport::new(port, line.baud)
+        .data_bits(if line.data_bits == 7 { serialport::DataBits::Seven } else { serialport::DataBits::Eight })
+        .parity(match line.parity {
+            Parity::None => serialport::Parity::None,
+            Parity::Even => serialport::Parity::Even,
+            Parity::Odd => serialport::Parity::Odd,
+        })
+        .stop_bits(if line.stop_bits == 2 { serialport::StopBits::Two } else { serialport::StopBits::One })
         .timeout(std::time::Duration::from_millis(100))
         .open()
         .map_err(|e| format!("{port}: {e}"))?;
@@ -396,5 +441,8 @@ mod tests {
     fn labels() {
         assert_eq!(Target::Telnet { host: "h".into(), port: 23 }.label(), "h:23");
         assert_eq!(Target::Local { command: String::new() }.label(), "Local shell");
+        let line = SerialLine { baud: 19200, data_bits: 7, parity: Parity::Even, stop_bits: 2 };
+        assert_eq!(Target::Serial { port: "COM3".into(), line }.label(), "COM3 19200 7E2");
+        assert_eq!(Target::Serial { port: "COM1".into(), line: SerialLine::default() }.label(), "COM1 9600 8N1");
     }
 }

@@ -29,6 +29,6 @@ built. `vt520::VERSION` holds the full string.
 ## File formats
 
 - **Use JSON, not TOML**, for any file the user or the app reads and writes (settings, preferences,
-  saved connections, and any new ones). The user dislikes TOML.
+  profiles, and any new ones). The user dislikes TOML.
 - Use `serde_json`. The existing embedded data catalogue (`crates/vt520-setup/data/setup.toml`) is
   source data compiled into the program, not a user file, and has not been converted.

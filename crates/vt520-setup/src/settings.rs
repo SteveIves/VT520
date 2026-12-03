@@ -1,5 +1,5 @@
 //! The settings store: the current values of the Set-Up features, validated against the catalogue,
-//! saved to and recalled from a TOML file, and converted to the core's [`TerminalConfig`].
+//! saved to and recalled from a JSON file, and converted to the core's [`TerminalConfig`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -124,31 +124,42 @@ impl Settings {
         Ok(())
     }
 
-    /// Serialise to JSON. With `base`, only values that differ from it are written.
-    pub fn to_json(&self, base: Option<&Settings>) -> String {
-        let values: BTreeMap<String, Value> = self
+    /// The JSON form of these settings. With `base`, only values that differ from it are written.
+    pub fn to_value(&self, base: Option<&Settings>) -> serde_json::Value {
+        let values = self
             .values
             .iter()
             .filter(|(k, v)| base.is_none_or(|b| b.values.get(*k) != Some(*v)))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        let values = values
-            .into_iter()
             .map(|(k, v)| {
                 let v = match v {
-                    Value::Bool(b) => serde_json::Value::Bool(b),
-                    Value::Text(t) => serde_json::Value::String(t),
+                    Value::Bool(b) => serde_json::Value::Bool(*b),
+                    Value::Text(t) => serde_json::Value::String(t.clone()),
                 };
-                (k, v)
+                (k.clone(), v)
             })
             .collect();
-        serde_json::to_string_pretty(&FileFormat { values }).expect("settings serialise")
+        serde_json::to_value(FileFormat { values }).expect("settings serialise")
     }
 
-    /// Parse JSON written by [`to_json`], applying the values over `base`. Entries that are unknown
-    /// or invalid are skipped and returned as errors, so one bad entry never loses the rest.
+    /// Serialise to JSON text. With `base`, only values that differ from it are written.
+    pub fn to_json(&self, base: Option<&Settings>) -> String {
+        serde_json::to_string_pretty(&self.to_value(base)).expect("settings serialise")
+    }
+
+    /// Apply JSON written by [`to_value`] over `base`. Entries that are unknown or invalid are
+    /// skipped and returned as errors, so one bad entry never loses the rest.
+    pub fn from_value(cat: &Catalogue, base: &Settings, value: serde_json::Value) -> Result<(Settings, Vec<SettingError>), serde_json::Error> {
+        let file: FileFormat = serde_json::from_value(value)?;
+        Ok(Settings::apply(cat, base, file))
+    }
+
+    /// Parse JSON text written by [`to_json`], applying the values over `base`.
     pub fn from_json(cat: &Catalogue, base: &Settings, text: &str) -> Result<(Settings, Vec<SettingError>), serde_json::Error> {
         let file: FileFormat = serde_json::from_str(text)?;
+        Ok(Settings::apply(cat, base, file))
+    }
+
+    fn apply(cat: &Catalogue, base: &Settings, file: FileFormat) -> (Settings, Vec<SettingError>) {
         let mut out = base.clone();
         let mut errors = Vec::new();
         for (id, v) in file.values {
@@ -164,7 +175,7 @@ impl Settings {
                 errors.push(e);
             }
         }
-        Ok((out, errors))
+        (out, errors)
     }
 
     pub fn load_file(cat: &Catalogue, base: &Settings, path: &Path) -> std::io::Result<(Settings, Vec<SettingError>)> {

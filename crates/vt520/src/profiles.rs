@@ -1,0 +1,507 @@
+//! Saved profiles and the defaults new ones start from. (A "connection" is what is actually
+//! connected: a profile is only what is needed to make one.)
+//!
+//! A profile is a name, what to connect to (an [`Endpoint`]), its own Set-Up values and its own
+//! Preferences. Creating a profile copies the defaults, as PuTTY's "Default Settings" do; after that
+//! the two are independent. The defaults themselves live in `default-settings.json` and `default-preferences.json`, the
+//! profiles in `profiles.json`, which stores each profile's Set-Up as the values that differ from the
+//! factory settings.
+
+use crate::prefs::Prefs;
+use crate::transport::{Parity, SerialLine, Target};
+use serde::{Deserialize, Serialize};
+use vt520_setup::settings::Settings;
+use vt520_setup::Catalogue;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    #[default]
+    Ssh,
+    Telnet,
+    Serial,
+    Local,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 4] = [Kind::Ssh, Kind::Telnet, Kind::Serial, Kind::Local];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Ssh => "SSH",
+            Kind::Telnet => "Telnet",
+            Kind::Serial => "Serial",
+            Kind::Local => "Local",
+        }
+    }
+}
+
+fn ssh_port() -> String {
+    "22".into()
+}
+
+fn telnet_port() -> String {
+    "23".into()
+}
+
+fn first_com_port() -> String {
+    "COM1".into()
+}
+
+/// What a profile connects to. Ports are text so a half-typed value can be shown. The serial line's
+/// speed, word size, parity and stop bits are not here: they are the profile's Set-Up
+/// Communications values (see [`serial_line`]), so there is one place that holds them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Endpoint {
+    Ssh {
+        #[serde(default)]
+        user: String,
+        #[serde(default)]
+        host: String,
+        #[serde(default = "ssh_port")]
+        port: String,
+    },
+    Telnet {
+        #[serde(default)]
+        host: String,
+        #[serde(default = "telnet_port")]
+        port: String,
+    },
+    Serial {
+        #[serde(default = "first_com_port")]
+        port: String,
+    },
+    Local {
+        /// Empty means the default shell.
+        #[serde(default)]
+        command: String,
+    },
+}
+
+impl Endpoint {
+    pub fn new(kind: Kind) -> Endpoint {
+        match kind {
+            Kind::Ssh => Endpoint::Ssh { user: String::new(), host: String::new(), port: ssh_port() },
+            Kind::Telnet => Endpoint::Telnet { host: String::new(), port: telnet_port() },
+            Kind::Serial => Endpoint::Serial { port: first_com_port() },
+            Kind::Local => Endpoint::Local { command: String::new() },
+        }
+    }
+
+    pub fn kind(&self) -> Kind {
+        match self {
+            Endpoint::Ssh { .. } => Kind::Ssh,
+            Endpoint::Telnet { .. } => Kind::Telnet,
+            Endpoint::Serial { .. } => Kind::Serial,
+            Endpoint::Local { .. } => Kind::Local,
+        }
+    }
+
+    /// What to connect to, or what is wrong with the entries. `setup` supplies a serial line's
+    /// parameters.
+    pub fn target(&self, setup: &Settings) -> Result<Target, String> {
+        let port = |text: &str, default: u16| -> Result<u16, String> {
+            let p = text.trim();
+            if p.is_empty() {
+                Ok(default)
+            } else {
+                p.parse().map_err(|_| "the port must be a number from 1 to 65535".to_string())
+            }
+        };
+        match self {
+            Endpoint::Local { command } => Ok(Target::Local { command: command.trim().to_string() }),
+            Endpoint::Telnet { host, .. } | Endpoint::Ssh { host, .. } if host.trim().is_empty() => Err("enter a host name".into()),
+            Endpoint::Telnet { host, port: p } => Ok(Target::Telnet { host: host.trim().into(), port: port(p, 23)? }),
+            Endpoint::Ssh { user, host, port: p } => {
+                Ok(Target::Ssh { user: user.trim().into(), host: host.trim().into(), port: port(p, 22)? })
+            }
+            Endpoint::Serial { port: p } if p.trim().is_empty() => Err("enter a port name, such as COM1".into()),
+            Endpoint::Serial { port: p } => Ok(Target::Serial { port: p.trim().into(), line: serial_line(setup)? }),
+        }
+    }
+
+    /// One line saying what the profile connects to, for lists.
+    pub fn summary(&self, setup: &Settings) -> String {
+        self.target(setup).map(|t| t.label()).unwrap_or_else(|_| "(not filled in yet)".into())
+    }
+}
+
+/// The serial line's parameters from the Set-Up Communications values. The serial driver has one
+/// speed, so the receive speed is not used. "Unchecked" parity is treated as checked.
+pub fn serial_line(setup: &Settings) -> Result<SerialLine, String> {
+    let text = |id: &str| setup.get_text(id).unwrap_or("");
+    let baud = text("transmit_speed")
+        .split_whitespace()
+        .next()
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| "the transmit speed is not a number".to_string())?;
+    let parity = match text("comm_parity") {
+        "none" => Parity::None,
+        "even" | "even, unchecked" => Parity::Even,
+        "odd" | "odd, unchecked" => Parity::Odd,
+        other => return Err(format!("a serial port cannot use {other} parity: choose none, even or odd")),
+    };
+    Ok(SerialLine {
+        baud,
+        data_bits: if text("comm_word_size").starts_with('7') { 7 } else { 8 },
+        parity,
+        stop_bits: if text("comm_stop_bits").starts_with('2') { 2 } else { 1 },
+    })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profile {
+    pub id: u64,
+    pub name: String,
+    pub endpoint: Endpoint,
+    pub setup: Settings,
+    pub prefs: Prefs,
+}
+
+/// Every saved profile, and the Set-Up values and Preferences that new ones start from.
+#[derive(Debug, Clone)]
+pub struct Library {
+    pub profiles: Vec<Profile>,
+    pub default_setup: Settings,
+    pub default_prefs: Prefs,
+}
+
+/// How a profile is written to `profiles.json`.
+#[derive(Serialize, Deserialize)]
+struct ProfileFile {
+    #[serde(default)]
+    id: u64,
+    name: String,
+    #[serde(flatten)]
+    endpoint: Endpoint,
+    #[serde(default)]
+    setup: serde_json::Value,
+    #[serde(default)]
+    prefs: Prefs,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct LibraryFile {
+    #[serde(default)]
+    profiles: Vec<serde_json::Value>,
+}
+
+impl Library {
+    pub fn new(default_setup: Settings, default_prefs: Prefs) -> Library {
+        Library { profiles: Vec::new(), default_setup, default_prefs }
+    }
+
+    pub fn profile(&self, id: u64) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.id == id)
+    }
+
+    pub fn profile_mut(&mut self, id: u64) -> Option<&mut Profile> {
+        self.profiles.iter_mut().find(|p| p.id == id)
+    }
+
+    /// The Set-Up values of a profile, or the defaults if there is no such profile.
+    pub fn setup(&self, id: u64) -> &Settings {
+        self.profile(id).map_or(&self.default_setup, |p| &p.setup)
+    }
+
+    fn sort(&mut self) {
+        self.profiles.sort_by_key(|p| p.name.to_lowercase());
+    }
+
+    pub fn name_taken(&self, name: &str, except: Option<u64>) -> bool {
+        self.profiles.iter().any(|p| Some(p.id) != except && p.name.eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// `base`, or `base 2`, `base 3`... if that name is in use.
+    pub fn unique_name(&self, base: &str) -> String {
+        let base = base.trim();
+        let mut name = base.to_string();
+        let mut n = 2;
+        while self.name_taken(&name, None) {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        name
+    }
+
+    /// Check a name for a new profile or a rename.
+    pub fn check_name(&self, name: &str, except: Option<u64>) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            Err("enter a name".into())
+        } else if self.name_taken(name, except) {
+            Err("there is already a profile with that name".into())
+        } else {
+            Ok(name.to_string())
+        }
+    }
+
+    fn next_id(&self) -> u64 {
+        self.profiles.iter().map(|p| p.id).max().unwrap_or(0) + 1
+    }
+
+    /// Add a profile that starts as a copy of the defaults. The name must already be checked.
+    pub fn add(&mut self, name: &str, kind: Kind) -> u64 {
+        let id = self.next_id();
+        self.profiles.push(Profile {
+            id,
+            name: name.trim().to_string(),
+            endpoint: Endpoint::new(kind),
+            setup: self.default_setup.clone(),
+            prefs: self.default_prefs.clone(),
+        });
+        self.sort();
+        id
+    }
+
+    /// Copy a profile under a new name ("Name (copy)").
+    pub fn duplicate(&mut self, id: u64) -> Option<u64> {
+        let mut copy = self.profile(id)?.clone();
+        copy.name = self.unique_name(&format!("{} (copy)", copy.name));
+        copy.id = self.next_id();
+        let new = copy.id;
+        self.profiles.push(copy);
+        self.sort();
+        Some(new)
+    }
+
+    pub fn rename(&mut self, id: u64, name: &str) -> Result<(), String> {
+        let name = self.check_name(name, Some(id))?;
+        match self.profile_mut(id) {
+            Some(p) => p.name = name,
+            None => return Err("that profile no longer exists".into()),
+        }
+        self.sort();
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        self.profiles.retain(|p| p.id != id);
+    }
+
+    /// The text of `profiles.json`. Each profile's Set-Up is written as what differs from `factory`.
+    pub fn profiles_to_json(&self, factory: &Settings) -> String {
+        let profiles = self
+            .profiles
+            .iter()
+            .map(|p| {
+                let file = ProfileFile {
+                    id: p.id,
+                    name: p.name.clone(),
+                    endpoint: p.endpoint.clone(),
+                    setup: p.setup.to_value(Some(factory)),
+                    prefs: p.prefs.clone(),
+                };
+                serde_json::to_value(file).expect("profiles serialise")
+            })
+            .collect();
+        serde_json::to_string_pretty(&LibraryFile { profiles }).expect("profiles serialise")
+    }
+
+    /// Replace the profiles with those in `text`. A profile that cannot be read is skipped (and
+    /// counted in the result) so one bad entry does not lose the others; so are Set-Up values that
+    /// are not valid.
+    pub fn load_profiles(&mut self, cat: &Catalogue, factory: &Settings, text: &str) -> Result<usize, String> {
+        let file: LibraryFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let mut skipped = 0;
+        let mut profiles: Vec<Profile> = Vec::new();
+        for v in file.profiles {
+            let Ok(f) = serde_json::from_value::<ProfileFile>(v) else {
+                skipped += 1;
+                continue;
+            };
+            let setup = if f.setup.is_null() {
+                factory.clone()
+            } else {
+                match Settings::from_value(cat, factory, f.setup) {
+                    Ok((s, errors)) => {
+                        skipped += errors.len();
+                        s
+                    }
+                    Err(_) => {
+                        skipped += 1;
+                        factory.clone()
+                    }
+                }
+            };
+            let name = f.name.trim().to_string();
+            if name.is_empty() {
+                skipped += 1;
+                continue;
+            }
+            profiles.push(Profile { id: f.id, name, endpoint: f.endpoint, setup, prefs: f.prefs.clamped() });
+        }
+        // Hand-edited files may lack ids, repeat them or repeat names.
+        let mut seen = std::collections::HashSet::new();
+        let mut next = profiles.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        for p in &mut profiles {
+            if p.id == 0 || !seen.insert(p.id) {
+                p.id = next;
+                seen.insert(next);
+                next += 1;
+            }
+        }
+        let mut taken: Vec<String> = Vec::new();
+        for p in &mut profiles {
+            let base = p.name.clone();
+            let mut candidate = base.clone();
+            let mut n = 2;
+            while taken.iter().any(|t| t.eq_ignore_ascii_case(&candidate)) {
+                candidate = format!("{base} {n}");
+                n += 1;
+            }
+            taken.push(candidate.clone());
+            p.name = candidate;
+        }
+        self.profiles = profiles;
+        self.sort();
+        Ok(skipped)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cat() -> Catalogue {
+        Catalogue::load()
+    }
+
+    fn library() -> (Catalogue, Settings, Library) {
+        let c = cat();
+        let factory = Settings::factory(&c);
+        let lib = Library::new(factory.clone(), Prefs::default());
+        (c, factory, lib)
+    }
+
+    fn ssh(host: &str) -> Endpoint {
+        Endpoint::Ssh { user: String::new(), host: host.into(), port: "22".into() }
+    }
+
+    #[test]
+    fn new_endpoints_have_the_standard_ports() {
+        let setup = Settings::factory(&cat());
+        assert!(Endpoint::new(Kind::Ssh).target(&setup).is_err(), "no host yet");
+        assert_eq!(ssh("example.com").target(&setup).unwrap(), Target::Ssh { user: String::new(), host: "example.com".into(), port: 22 });
+        assert_eq!(
+            Endpoint::Telnet { host: "h".into(), port: "23".into() }.target(&setup).unwrap(),
+            Target::Telnet { host: "h".into(), port: 23 }
+        );
+        assert_eq!(Endpoint::new(Kind::Local).target(&setup).unwrap(), Target::Local { command: String::new() });
+        for k in Kind::ALL {
+            assert_eq!(Endpoint::new(k).kind(), k);
+        }
+    }
+
+    #[test]
+    fn bad_entries_are_explained() {
+        let setup = Settings::factory(&cat());
+        let e = Endpoint::Ssh { user: String::new(), host: "h".into(), port: "99999".into() };
+        assert!(e.target(&setup).unwrap_err().contains("port"));
+        assert!(Endpoint::Serial { port: " ".into() }.target(&setup).unwrap_err().contains("port name"));
+        assert_eq!(Endpoint::new(Kind::Telnet).summary(&setup), "(not filled in yet)");
+    }
+
+    #[test]
+    fn the_serial_line_comes_from_the_setup_values() {
+        let c = cat();
+        let mut setup = Settings::factory(&c);
+        let e = Endpoint::Serial { port: "COM3".into() };
+        assert_eq!(e.target(&setup).unwrap(), Target::Serial { port: "COM3".into(), line: SerialLine::default() });
+        setup.set(&c, "transmit_speed", "19200 baud").unwrap();
+        setup.set(&c, "comm_word_size", "7 bits").unwrap();
+        setup.set(&c, "comm_parity", "even").unwrap();
+        setup.set(&c, "comm_stop_bits", "2 bits").unwrap();
+        assert_eq!(e.summary(&setup), "COM3 19200 7E2");
+        setup.set(&c, "comm_parity", "odd, unchecked").unwrap();
+        assert_eq!(serial_line(&setup).unwrap().parity, Parity::Odd);
+        setup.set(&c, "comm_parity", "mark").unwrap();
+        assert!(e.target(&setup).unwrap_err().contains("mark parity"));
+    }
+
+    #[test]
+    fn a_new_profile_copies_the_defaults_and_then_stands_alone() {
+        let (c, _, mut lib) = library();
+        lib.default_setup.set(&c, "auto_wrap", true).unwrap();
+        lib.default_prefs.colors = "green".into();
+        let a = lib.add("A", Kind::Ssh);
+        assert_eq!(lib.profile(a).unwrap().setup.get_bool("auto_wrap"), Some(true));
+        assert_eq!(lib.profile(a).unwrap().prefs.colors, "green");
+        // Changing the defaults later does not touch it, and the other way round.
+        lib.default_prefs.colors = "amber".into();
+        lib.profile_mut(a).unwrap().setup.set(&c, "auto_wrap", false).unwrap();
+        assert_eq!(lib.profile(a).unwrap().prefs.colors, "green");
+        assert_eq!(lib.default_setup.get_bool("auto_wrap"), Some(true));
+        assert_eq!(lib.setup(a).get_bool("auto_wrap"), Some(false));
+        assert_eq!(lib.setup(999).get_bool("auto_wrap"), Some(true), "an unknown profile falls back to the defaults");
+    }
+
+    #[test]
+    fn names_are_checked_sorted_and_made_unique() {
+        let (_, _, mut lib) = library();
+        let b = lib.add("beta", Kind::Local);
+        let a = lib.add("Alpha", Kind::Local);
+        let names = |l: &Library| l.profiles.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&lib), ["Alpha", "beta"]);
+        assert!(lib.check_name("  ", None).is_err());
+        assert!(lib.check_name("ALPHA", None).is_err(), "names differ by more than case");
+        assert!(lib.check_name("ALPHA", Some(a)).is_ok(), "a profile may keep its own name");
+        lib.rename(b, " Zulu ").unwrap();
+        assert_eq!(names(&lib), ["Alpha", "Zulu"]);
+        assert!(lib.rename(b, "alpha").is_err());
+        let c1 = lib.duplicate(a).unwrap();
+        let c2 = lib.duplicate(a).unwrap();
+        assert_eq!(lib.profile(c1).unwrap().name, "Alpha (copy)");
+        assert_eq!(lib.profile(c2).unwrap().name, "Alpha (copy) 2");
+        assert!(c1 != a && c1 != c2);
+        lib.remove(a);
+        assert!(lib.profile(a).is_none() && lib.duplicate(a).is_none());
+    }
+
+    #[test]
+    fn profiles_round_trip_through_json() {
+        let (c, factory, mut lib) = library();
+        let id = lib.add("Vax", Kind::Serial);
+        {
+            let p = lib.profile_mut(id).unwrap();
+            p.endpoint = Endpoint::Serial { port: "COM4".into() };
+            p.setup.set(&c, "transmit_speed", "38400 baud").unwrap();
+            p.prefs.colors = "amber".into();
+        }
+        let t = lib.add("Box", Kind::Ssh);
+        lib.profile_mut(t).unwrap().endpoint = Endpoint::Ssh { user: "me".into(), host: "box".into(), port: "2200".into() };
+        let text = lib.profiles_to_json(&factory);
+        assert!(text.contains("38400 baud") && !text.contains("auto_wrap"), "only what differs from the factory settings is written");
+        assert!(text.contains("\"type\": \"serial\"") && text.contains("\"host\": \"box\""));
+        assert!(text.find("\"name\"").unwrap() < text.find("\"type\"").unwrap(), "a profile starts with its name and type");
+        let mut back = Library::new(factory.clone(), Prefs::default());
+        assert_eq!(back.load_profiles(&c, &factory, &text).unwrap(), 0);
+        assert_eq!(back.profiles, lib.profiles);
+    }
+
+    #[test]
+    fn bad_entries_in_the_file_are_skipped_not_fatal() {
+        let (c, factory, mut lib) = library();
+        let text = r#"{"profiles": [
+            {"name": "Good", "type": "telnet", "host": "h"},
+            {"name": "Odd type", "type": "carrier-pigeon"},
+            {"type": "local"},
+            {"name": "good", "id": 7, "type": "local", "setup": {"values": {"auto_wrap": true, "bogus": 1}}},
+            {"name": "Third", "id": 7, "type": "ssh", "host": "x", "port": "2222", "prefs": {"font_height": 500}}
+        ]}"#;
+        let skipped = lib.load_profiles(&c, &factory, text).unwrap();
+        assert_eq!(skipped, 3, "two unreadable profiles and one bad Set-Up value");
+        let names: Vec<_> = lib.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Good", "good 2", "Third"], "a repeated name is made distinct");
+        let ids: std::collections::HashSet<_> = lib.profiles.iter().map(|p| p.id).collect();
+        assert_eq!(ids.len(), 3);
+        assert!(ids.iter().all(|&i| i != 0));
+        let good = &lib.profiles[0];
+        assert_eq!(good.endpoint, Endpoint::Telnet { host: "h".into(), port: "23".into() });
+        assert_eq!(good.prefs, Prefs::default());
+        assert_eq!(lib.profiles[1].setup.get_bool("auto_wrap"), Some(true));
+        assert_eq!(lib.profiles[2].prefs.font_height, crate::prefs::MAX_FONT_HEIGHT, "out-of-range values are clamped");
+        assert!(lib.load_profiles(&c, &factory, "{ nope").is_err());
+        assert_eq!(lib.profiles.len(), 3, "an unreadable file leaves the profiles alone");
+    }
+}
