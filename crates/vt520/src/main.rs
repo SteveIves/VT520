@@ -20,6 +20,7 @@ mod state;
 mod tabs;
 mod telnet;
 mod transport;
+mod wsl;
 
 /// The version shown to the user: major and minor from the workspace `Cargo.toml`, and the build
 /// number counted by `build.rs`.

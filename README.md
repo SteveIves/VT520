@@ -33,6 +33,8 @@ is the first target.
   - **Serial** ports.
   - **A local shell**, any program run on a pseudo-terminal, with command line arguments (see
     [Local shells and fancy prompts](#local-shells-and-fancy-prompts)).
+  - **WSL** (Windows only): a distribution of the Windows Subsystem for Linux, started with `wsl.exe`
+    (see [WSL](#wsl)). Unlike SSH to a distribution, this starts it if it is not running.
 - **Profiles.** The Profiles tab lists named, saved profiles, each with its own details (host, port
   and user for SSH and Telnet; port, speed, word size, parity and stop bits for a serial line; the
   program, arguments and start folder for a local shell), its own Set-Up and its own Preferences. Add, rename, copy and delete them
@@ -81,7 +83,30 @@ TrueType Nerd Font in Preferences if you want its icons to display.
 
 On Windows, the first time the app runs it creates two such profiles, **Command Prompt** (`cmd.exe /D`) and
 **PowerShell** (`pwsh.exe -NoProfile`, or `powershell.exe -NoProfile` if PowerShell 7 is not installed).
-Elsewhere it creates one **Local shell**. They are ordinary profiles, so edit or delete them as you like.
+Elsewhere (Linux and macOS) it creates one **Bash** profile, with no arguments and no start folder.
+They are ordinary profiles, so edit or delete them as you like. On Windows, when the app finds WSL with at
+least one distribution installed, it also adds a **WSL** profile that uses the default distribution; it does
+that once, so deleting it keeps it deleted.
+
+## WSL
+
+A WSL profile starts a distribution directly with `wsl.exe`, so it does not need an SSH server in the
+distribution, and it starts the distribution if it is not already running. The details are all optional:
+
+| Field | Passed as | Empty means |
+|-------|-----------|-------------|
+| Distribution | `--distribution` | the default distribution (it is marked "(default)" in the list and pre-selected) |
+| User | `--user` | the distribution's default user |
+| Start in | `--cd` | the Linux home folder (`~`) |
+
+Distribution is picked from a list read from `wsl.exe --list`; the default one is marked "(default)"
+and is selected until you choose another. Choosing the default one leaves the field empty, so the
+profile keeps following WSL's default. **Refresh** reads the list again, for distributions installed since. A name that is not in the list is kept as it is, in case it is installed
+later. **Start in** takes `~` (the Linux home folder), a Linux path starting with `/`, or a Windows path.
+
+The WSL type is always listed when making a new profile, but it is greyed out (with the reason as a hover
+tip) away from Windows and on a Windows that does not have WSL, which is found out when the app starts.
+Install it with `wsl --install`.
 
 ## Running it
 

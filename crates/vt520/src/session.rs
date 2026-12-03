@@ -769,6 +769,36 @@ mod tests {
 {}", s.term.cursor(), s.term.cols(), s.term.rows(), rows.join("\n"), std::fs::read_to_string(&log).unwrap_or_default());
     }
 
+    /// Diagnostic, not a regression test (it starts a WSL distribution): run with
+    /// `cargo test -p vt520 wsl_shell_dump -- --ignored --nocapture`, optionally with VT520_WSL_DISTRO,
+    /// VT520_WSL_USER and VT520_WSL_DIR set.
+    #[test]
+    #[ignore]
+    fn wsl_shell_dump() {
+        let target = Target::Wsl {
+            distribution: std::env::var("VT520_WSL_DISTRO").unwrap_or_default(),
+            user: std::env::var("VT520_WSL_USER").unwrap_or_default(),
+            directory: std::env::var("VT520_WSL_DIR").unwrap_or_default(),
+        };
+        let mut s = Session::open(target, TerminalConfig::default(), Style::IbmPc).unwrap();
+        s.term.set_utf8(true);
+        let end = Instant::now() + Duration::from_secs(12);
+        let mut sent = false;
+        while Instant::now() < end {
+            s.pump();
+            // Once something has been shown, ask the shell where it is.
+            if !sent && s.term.text().trim().len() > 3 {
+                s.send(b"pwd; whoami; echo distro=$WSL_DISTRO_NAME\r".to_vec());
+                sent = true;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let rows: Vec<String> = (0..s.term.rows()).map(|r| format!("{r:2}|{}", s.term.line_text(r))).filter(|l| l.len() > 3).collect();
+        println!("--- screen ---
+{}", rows.join("
+"));
+    }
+
     #[test]
     fn only_live_non_serial_sessions_need_confirmation() {
         let (port, _server) = server(b"x");

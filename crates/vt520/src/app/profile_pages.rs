@@ -114,6 +114,21 @@ impl App {
         }
     }
 
+    /// Once WSL turns out to be there with a distribution in it, add a profile for it that uses the
+    /// defaults. This is done once only, so a profile that is deleted stays deleted.
+    pub(super) fn add_default_wsl_profile(&mut self) {
+        let crate::wsl::WslState::Ready(names) = self.wsl.state() else { return };
+        if self.state.wsl_profile_done || names.is_empty() {
+            return;
+        }
+        let names = names.clone();
+        if self.lib.add_default_wsl_profile(&names).is_some() {
+            self.save_profiles();
+        }
+        self.state.wsl_profile_done = true;
+        let _ = self.state.save(&self.state_path);
+    }
+
     fn save_profiles(&mut self) {
         if let Err(e) = write_file(&self.profiles_path, &self.lib.profiles_to_json(&self.factory)) {
             self.notice = Some(format!("could not save profiles: {e}"));
@@ -487,7 +502,7 @@ impl App {
 
         let (mut setup_changed, mut prefs_changed, mut endpoint_changed) = (false, false, false);
         {
-            let App { cat, lib, pages, factory, sessions, active, user_font, .. } = self;
+            let App { cat, lib, pages, factory, sessions, active, user_font, wsl, .. } = self;
             // Which tab, if any, is open from this profile: the buttons that act on the screen need it.
             let live = matches!(target, EditTarget::Profile(id) if sessions.get(*active).is_some_and(|s| s.profile == id));
             match (section, target) {
@@ -504,7 +519,10 @@ impl App {
                             }
                         }
                         let panel = PasswordPanel { saved: p.password_saved, input: &mut pages.password_input, error: pages.password_error.as_deref() };
-                        let out = settings_ui::details_page(ui, cat, &mut p.endpoint, &mut p.setup, Some(panel));
+                        let out = settings_ui::details_page(ui, cat, &mut p.endpoint, &mut p.setup, Some(panel), wsl.state());
+                        if out.refresh_wsl {
+                            wsl.refresh();
+                        }
                         endpoint_changed |= out.endpoint;
                         setup_changed = out.setup;
                         match out.password {
@@ -611,6 +629,8 @@ impl App {
         let Some(mut d) = self.pages.dialog.take() else { return };
         let mut ok = dialog::enter_pressed(ctx);
         let mut cancel = dialog::escape_pressed(ctx);
+        // WSL is offered, but greyed out, where it cannot be used.
+        let wsl_why_not = self.wsl.why_not();
         let (title, verb) = match d {
             ListDialog::New { .. } => ("New profile", "Create"),
             ListDialog::Rename { .. } => ("Rename profile", "Rename"),
@@ -631,7 +651,14 @@ impl App {
                     ui.label("Type");
                     ui.horizontal(|ui| {
                         for k in Kind::ALL {
-                            ui.selectable_value(&mut **kind, k, k.label());
+                            match (k, &wsl_why_not) {
+                                (Kind::Wsl, Some(why)) => {
+                                    ui.add_enabled(false, egui::Button::selectable(false, k.label())).on_disabled_hover_text(why);
+                                }
+                                _ => {
+                                    ui.selectable_value(&mut **kind, k, k.label());
+                                }
+                            }
                         }
                     });
                     ui.end_row();

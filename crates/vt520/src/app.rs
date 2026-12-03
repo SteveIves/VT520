@@ -69,6 +69,8 @@ pub struct App {
     settings_path: PathBuf,
     prefs_path: PathBuf,
     profiles_path: PathBuf,
+    /// Whether WSL is installed and which distributions it has (found out in the background).
+    wsl: crate::wsl::Wsl,
     /// What is remembered between runs: the window's place and the profile used last.
     state: State,
     state_path: PathBuf,
@@ -179,6 +181,7 @@ impl App {
             settings_path,
             prefs_path,
             profiles_path,
+            wsl: crate::wsl::Wsl::new(),
             state,
             state_path,
             user_font,
@@ -882,6 +885,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.track_window(&ctx);
+        if self.wsl.poll() {
+            self.add_default_wsl_profile();
+        }
         self.poll_pending();
         for s in &mut self.sessions {
             s.pump();

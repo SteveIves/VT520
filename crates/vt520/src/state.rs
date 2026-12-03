@@ -76,6 +76,9 @@ pub struct State {
     pub window: Option<WindowState>,
     /// The id of the profile a connection was last started from.
     pub last_profile: Option<u64>,
+    /// A default WSL profile has been dealt with (added, or not wanted because there was one): it is not
+    /// added again if it is deleted.
+    pub wsl_profile_done: bool,
 }
 
 impl State {
@@ -222,11 +225,12 @@ mod tests {
         let state = State {
             window: Some(WindowState { x: 40.0, y: 60.0, width: 900.0, height: 640.0, scale: 1.25, maximized: true }),
             last_profile: Some(7),
+            wsl_profile_done: true,
         };
         state.save(&path).unwrap();
         assert_eq!(State::load(&path), state);
         std::fs::write(&path, r#"{"last_profile": 3}"#).unwrap();
-        assert_eq!(State::load(&path), State { window: None, last_profile: Some(3) }, "missing parts are just missing");
+        assert_eq!(State::load(&path), State { window: None, last_profile: Some(3), ..State::default() }, "missing parts are just missing");
         std::fs::write(&path, "{ not json").unwrap();
         assert_eq!(State::load(&path), State::default());
         let _ = std::fs::remove_dir_all(&dir);

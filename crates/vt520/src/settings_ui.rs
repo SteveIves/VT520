@@ -218,6 +218,8 @@ pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> boo
 #[derive(Default)]
 pub struct DetailsOutcome {
     pub endpoint: bool,
+    /// The user asked for the list of WSL distributions to be read again.
+    pub refresh_wsl: bool,
     pub setup: bool,
     /// The user pressed Save or Clear next to the password.
     pub password: Option<PasswordAction>,
@@ -241,8 +243,16 @@ pub struct PasswordPanel<'a> {
 
 /// A profile's details: what it connects to, and for a serial port the line settings, which are
 /// the same values as the Set-Up Communications page.
-pub fn details_page(ui: &mut egui::Ui, cat: &Catalogue, endpoint: &mut Endpoint, setup: &mut Settings, password: Option<PasswordPanel<'_>>) -> DetailsOutcome {
+pub fn details_page(
+    ui: &mut egui::Ui,
+    cat: &Catalogue,
+    endpoint: &mut Endpoint,
+    setup: &mut Settings,
+    password: Option<PasswordPanel<'_>>,
+    wsl: &crate::wsl::WslState,
+) -> DetailsOutcome {
     let mut out = DetailsOutcome::default();
+    let mut refresh_wsl = false;
     let before = endpoint.clone();
     ui.strong(format!("{} profile", endpoint.kind().label()));
     ui.add_space(4.0);
@@ -259,6 +269,69 @@ pub fn details_page(ui: &mut egui::Ui, cat: &Catalogue, endpoint: &mut Endpoint,
             ui.label("Start in");
             ui.add(egui::TextEdit::singleline(directory).desired_width(280.0).hint_text("empty: where this app was started"))
                 .on_hover_text("The folder the program starts in, the same for cmd.exe and PowerShell. ~ is your home folder.");
+            ui.end_row();
+        }
+        Endpoint::Wsl { distribution, user, directory } => {
+            use crate::wsl::WslState;
+            let installed: &[String] = if let WslState::Ready(names) = wsl { names } else { &[] };
+            // The default distribution is the first one listed. It is marked as such and is what is
+            // chosen when the profile names none; choosing it leaves the name empty, so the profile keeps
+            // following whichever distribution WSL has as its default.
+            let default_name = installed.first();
+            let is_default = |d: &str| d.is_empty() || default_name.is_some_and(|n| n == d);
+            ui.label("Distribution");
+            ui.horizontal(|ui| {
+                let shown = match default_name {
+                    Some(name) if is_default(distribution) => format!("{name} (default)"),
+                    None if distribution.is_empty() => "(default distribution)".to_string(),
+                    _ => distribution.clone(),
+                };
+                egui::ComboBox::from_id_salt("wsl-distribution").selected_text(shown).width(240.0).show_ui(ui, |ui| {
+                    match default_name {
+                        Some(name) => {
+                            if ui.selectable_label(is_default(distribution), format!("{name} (default)")).clicked() {
+                                distribution.clear();
+                            }
+                        }
+                        // Nothing is known about what is installed.
+                        None => {
+                            ui.selectable_value(distribution, String::new(), "(default distribution)");
+                        }
+                    }
+                    for name in installed.iter().skip(1) {
+                        ui.selectable_value(distribution, name.clone(), name);
+                    }
+                });
+                if ui.button("Refresh").on_hover_text("Read the list of distributions from WSL again").clicked() {
+                    refresh_wsl = true;
+                }
+            });
+            ui.end_row();
+            match wsl {
+                WslState::Checking => {
+                    ui.label("");
+                    ui.small("Asking WSL which distributions are installed\u{2026}");
+                    ui.end_row();
+                }
+                WslState::Unavailable(why) => {
+                    ui.label("");
+                    ui.colored_label(egui::Color32::LIGHT_RED, why);
+                    ui.end_row();
+                }
+                WslState::Ready(names) if !distribution.is_empty() && !names.iter().any(|n| n == distribution) => {
+                    ui.label("");
+                    ui.small("This name is not in the list WSL gave; it is used as typed in the profile.");
+                    ui.end_row();
+                }
+                WslState::Ready(_) => {}
+            }
+            ui.label("User");
+            ui.add(egui::TextEdit::singleline(user).desired_width(280.0).hint_text("empty: the distribution's default user"))
+                .on_hover_text("Passed to wsl.exe as --user");
+            ui.end_row();
+            ui.label("Start in");
+            ui.add(egui::TextEdit::singleline(directory).desired_width(280.0).hint_text("empty: the Linux home folder (~)"))
+                .on_hover_text("Passed to wsl.exe as --cd. ~ is the Linux home folder, a path starting with / is a Linux path, anything else must be a Windows path.");
             ui.end_row();
         }
         Endpoint::Ssh { user, host, port } => {
@@ -288,6 +361,7 @@ pub fn details_page(ui: &mut egui::Ui, cat: &Catalogue, endpoint: &mut Endpoint,
         }
     });
     out.endpoint = *endpoint != before;
+    out.refresh_wsl = refresh_wsl;
     if let (Endpoint::Ssh { .. }, Some(panel)) = (&*endpoint, password) {
         ui.add_space(8.0);
         out.password = password_row(ui, panel);

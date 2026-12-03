@@ -20,10 +20,12 @@ pub enum Kind {
     Telnet,
     Serial,
     Local,
+    /// A distribution of the Windows Subsystem for Linux (Windows only).
+    Wsl,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Ssh, Kind::Telnet, Kind::Serial, Kind::Local];
+    pub const ALL: [Kind; 5] = [Kind::Ssh, Kind::Telnet, Kind::Serial, Kind::Local, Kind::Wsl];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -31,6 +33,7 @@ impl Kind {
             Kind::Telnet => "Telnet",
             Kind::Serial => "Serial",
             Kind::Local => "Local",
+            Kind::Wsl => "WSL",
         }
     }
 }
@@ -71,6 +74,19 @@ pub enum Endpoint {
         #[serde(default = "first_com_port")]
         port: String,
     },
+    /// A distribution of the Windows Subsystem for Linux, started with `wsl.exe`.
+    Wsl {
+        /// Empty means the default distribution.
+        #[serde(default)]
+        distribution: String,
+        /// Empty means the distribution's default user.
+        #[serde(default)]
+        user: String,
+        /// The folder to start in (`wsl.exe --cd`): `~` is the Linux home folder, a path starting with `/`
+        /// a Linux path, anything else a Windows path. Empty means `~`.
+        #[serde(default)]
+        directory: String,
+    },
     Local {
         /// Empty means the default shell.
         #[serde(default)]
@@ -91,6 +107,7 @@ impl Endpoint {
             Kind::Telnet => Endpoint::Telnet { host: String::new(), port: telnet_port() },
             Kind::Serial => Endpoint::Serial { port: first_com_port() },
             Kind::Local => Endpoint::Local { command: String::new(), args: String::new(), directory: String::new() },
+            Kind::Wsl => Endpoint::Wsl { distribution: String::new(), user: String::new(), directory: String::new() },
         }
     }
 
@@ -100,6 +117,7 @@ impl Endpoint {
             Endpoint::Telnet { .. } => Kind::Telnet,
             Endpoint::Serial { .. } => Kind::Serial,
             Endpoint::Local { .. } => Kind::Local,
+            Endpoint::Wsl { .. } => Kind::Wsl,
         }
     }
 
@@ -117,6 +135,21 @@ impl Endpoint {
         match self {
             Endpoint::Local { command, args, directory } => {
                 Ok(Target::Local { command: command.trim().to_string(), args: args.trim().to_string(), directory: directory.trim().to_string() })
+            }
+            Endpoint::Wsl { distribution, user, directory } => {
+                // A name that starts with "-" would be read by wsl.exe as an option.
+                let name = |what: &str, text: &str, spaces: bool| -> Result<String, String> {
+                    let text = text.trim();
+                    if text.starts_with('-') || text.chars().any(|c| c.is_control() || (!spaces && c.is_whitespace())) {
+                        return Err(format!("that is not a valid {what}"));
+                    }
+                    Ok(text.to_string())
+                };
+                let directory = directory.trim();
+                if directory.chars().any(|c| c.is_control()) {
+                    return Err("that is not a valid folder".into());
+                }
+                Ok(Target::Wsl { distribution: name("distribution name", distribution, true)?, user: name("user name", user, false)?, directory: directory.to_string() })
             }
             Endpoint::Telnet { host, .. } | Endpoint::Ssh { host, .. } if host.trim().is_empty() => Err("enter a host name".into()),
             Endpoint::Telnet { host, port: p } => Ok(Target::Telnet { host: host.trim().into(), port: port(p, 23)? }),
@@ -235,19 +268,20 @@ impl Library {
     /// The profiles a first run starts with. On Windows two local shells, started so they give their own
     /// plain prompt, not one set up by Oh My Posh and the like: Command Prompt with `/D` (no AutoRun
     /// commands, which is how Clink is loaded) and PowerShell with `-NoProfile`. `powershell` is the program
-    /// for the latter (see [`find_powershell`]). Elsewhere, one local shell.
+    /// for the latter (see [`find_powershell`]). Elsewhere (Linux and macOS), bash, with no arguments and
+    /// no start folder.
     pub fn add_starter_profiles(&mut self, windows: bool, powershell: &str) {
+        let local = |lib: &mut Library, name: &str, command: &str, args: &str| {
+            let id = lib.add(name, Kind::Local);
+            if let Some(p) = lib.profile_mut(id) {
+                p.endpoint = Endpoint::Local { command: command.into(), args: args.into(), directory: String::new() };
+            }
+        };
         if windows {
-            let local = |lib: &mut Library, name: &str, command: &str, args: &str| {
-                let id = lib.add(name, Kind::Local);
-                if let Some(p) = lib.profile_mut(id) {
-                    p.endpoint = Endpoint::Local { command: command.into(), args: args.into(), directory: String::new() };
-                }
-            };
             local(self, "Command Prompt", "cmd.exe", "/D");
             local(self, "PowerShell", powershell, "-NoProfile");
         } else {
-            self.add("Local shell", Kind::Local);
+            local(self, "Bash", "bash", "");
         }
     }
 
@@ -309,6 +343,17 @@ impl Library {
         });
         self.sort();
         id
+    }
+
+    /// Add a profile called "WSL" that uses the default distribution, for a computer that has WSL with
+    /// at least one of `distributions` installed, unless there is a WSL profile already. Gives its id if
+    /// one was added.
+    pub fn add_default_wsl_profile(&mut self, distributions: &[String]) -> Option<u64> {
+        if distributions.is_empty() || self.profiles.iter().any(|p| matches!(p.endpoint, Endpoint::Wsl { .. })) {
+            return None;
+        }
+        let name = self.unique_name("WSL");
+        Some(self.add(&name, Kind::Wsl))
     }
 
     /// Copy a profile under a new name ("Name (copy)").
@@ -547,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn a_first_run_starts_with_plain_shells_on_windows_and_one_local_shell_elsewhere() {
+    fn a_first_run_starts_with_plain_shells_on_windows_and_bash_elsewhere() {
         let (_, factory, mut lib) = library();
         lib.add_starter_profiles(true, "pwsh.exe");
         let shown: Vec<_> = lib.profiles.iter().map(|p| (p.name.as_str(), p.endpoint.target(&factory).unwrap())).collect();
@@ -561,7 +606,8 @@ mod tests {
         let (_, factory, mut lib) = library();
         lib.add_starter_profiles(false, "pwsh.exe");
         assert_eq!(lib.profiles.len(), 1);
-        assert_eq!(lib.profiles[0].endpoint.target(&factory).unwrap(), Target::Local { command: String::new(), args: String::new(), directory: String::new() });
+        assert_eq!(lib.profiles[0].name, "Bash");
+        assert_eq!(lib.profiles[0].endpoint.target(&factory).unwrap(), Target::Local { command: "bash".into(), args: String::new(), directory: String::new() }, "no arguments, no folder");
     }
 
     #[test]
@@ -574,6 +620,55 @@ mod tests {
         let both = std::env::join_paths([std::env::temp_dir().join("vt520-no-such-folder"), dir.clone()]).unwrap();
         assert_eq!(find_powershell(&both), "pwsh.exe");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_default_wsl_profile_is_added_only_where_there_is_a_distribution_and_no_wsl_profile() {
+        let (_, factory, mut lib) = library();
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(lib.add_default_wsl_profile(&[]), None, "WSL with nothing installed in it");
+        assert!(lib.profiles.is_empty());
+        let id = lib.add_default_wsl_profile(&names(&["Ubuntu", "Debian"])).expect("added");
+        let p = lib.profile(id).unwrap();
+        assert_eq!(p.name, "WSL");
+        assert_eq!(p.endpoint.target(&factory).unwrap(), Target::Wsl { distribution: String::new(), user: String::new(), directory: String::new() }, "all defaults");
+        assert_eq!(lib.add_default_wsl_profile(&names(&["Ubuntu"])), None, "not a second one");
+        // A name taken by something else is not clashed with.
+        let (_, _, mut lib) = library();
+        lib.add("WSL", Kind::Ssh);
+        let id = lib.add_default_wsl_profile(&names(&["Ubuntu"])).unwrap();
+        assert_eq!(lib.profile(id).unwrap().name, "WSL 2");
+    }
+
+    #[test]
+    fn a_wsl_profile_may_be_left_entirely_to_the_defaults_and_is_checked_when_filled_in() {
+        let (c, factory, mut lib) = library();
+        let id = lib.add("Linux", Kind::Wsl);
+        assert_eq!(Kind::Wsl.label(), "WSL");
+        assert_eq!(
+            lib.profile(id).unwrap().endpoint.target(&factory).unwrap(),
+            Target::Wsl { distribution: String::new(), user: String::new(), directory: String::new() },
+            "no distribution, user or folder is fine"
+        );
+        let wsl = |d: &str, u: &str, f: &str| Endpoint::Wsl { distribution: d.into(), user: u.into(), directory: f.into() };
+        assert_eq!(
+            wsl(" Ubuntu-22.04 ", " alice ", " ~/src ").target(&factory).unwrap(),
+            Target::Wsl { distribution: "Ubuntu-22.04".into(), user: "alice".into(), directory: "~/src".into() },
+            "surrounding spaces are dropped"
+        );
+        assert!(wsl("-x", "", "").target(&factory).is_err(), "not an option for wsl.exe");
+        assert!(wsl("", "--root", "").target(&factory).is_err());
+        assert!(wsl("", "two words", "").target(&factory).is_err(), "no spaces in a user name");
+        assert!(wsl("My Distro", "", "").target(&factory).is_ok(), "a distribution name may have spaces");
+        assert!(wsl("", "", "a\nb").target(&factory).is_err());
+        // It is saved and loaded like the others.
+        lib.profile_mut(id).unwrap().endpoint = wsl("sipdev", "steve", "/home/steve/src");
+        let text = lib.profiles_to_json(&factory);
+        assert!(text.contains("\"type\": \"wsl\"") && text.contains("\"distribution\": \"sipdev\""), "{text}");
+        let mut back = Library::new(factory.clone(), Prefs::default());
+        back.load_profiles(&c, &factory, &text).unwrap();
+        assert_eq!(back.profiles, lib.profiles);
+        assert_eq!(back.profile(id).unwrap().endpoint.summary(&factory, &|_| String::new()), "steve@sipdev");
     }
 
     #[test]

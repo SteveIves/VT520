@@ -54,6 +54,9 @@ pub enum Target {
     /// `args` as its command line arguments (see [`split_command_line`]) and `directory` as the folder
     /// it starts in (see [`expand_directory`]; empty means wherever this program was started).
     Local { command: String, args: String, directory: String },
+    /// A distribution of the Windows Subsystem for Linux, started with `wsl.exe` (see [`wsl_args`]). Any
+    /// part may be empty: the default distribution, its default user.
+    Wsl { distribution: String, user: String, directory: String },
     Telnet { host: String, port: u16 },
     Serial { port: String, line: SerialLine },
     /// SSH, with the built-in client (see `ssh.rs`). `user` may be empty: the local user name is used.
@@ -66,6 +69,10 @@ impl Target {
             Target::Local { command, args, .. } => {
                 let program = if command.is_empty() { "Local shell" } else { command.as_str() };
                 if args.is_empty() { program.to_string() } else { format!("{program} {args}") }
+            }
+            Target::Wsl { distribution, user, .. } => {
+                let distribution = if distribution.is_empty() { "(default distribution)" } else { distribution.as_str() };
+                if user.is_empty() { distribution.to_string() } else { format!("{user}@{distribution}") }
             }
             Target::Telnet { host, port } => format!("{host}:{port}"),
             Target::Serial { port, line } => format!("{port} {}", line.label()),
@@ -88,9 +95,26 @@ impl Target {
                 }
                 Ok((program, parts))
             }
+            Target::Wsl { distribution, user, directory } => Ok(("wsl.exe".to_string(), wsl_args(distribution, user, directory))),
             _ => Err("not a PTY target".into()),
         }
     }
+}
+
+/// The arguments that start a WSL distribution: `--distribution` and `--user` when given, and `--cd`
+/// with the folder to start in. With none given the Linux home folder (`~`) is used, which is what opening
+/// a distribution is usually meant to do; without it `wsl.exe` would start in the Windows folder this app
+/// was started from.
+pub fn wsl_args(distribution: &str, user: &str, directory: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    if !distribution.is_empty() {
+        args.extend(["--distribution".to_string(), distribution.to_string()]);
+    }
+    if !user.is_empty() {
+        args.extend(["--user".to_string(), user.to_string()]);
+    }
+    args.extend(["--cd".to_string(), if directory.is_empty() { "~".to_string() } else { directory.to_string() }]);
+    args
 }
 
 impl Target {
@@ -243,6 +267,8 @@ impl Connection {
     pub fn open(target: Target, cols: u16, rows: u16, ask: Option<Interaction>) -> Result<Connection, String> {
         match target.clone() {
             Target::Local { .. } => open_local(target, cols, rows),
+            Target::Wsl { .. } if cfg!(windows) => open_local(target, cols, rows),
+            Target::Wsl { .. } => Err("WSL is only available on Windows".into()),
             Target::Ssh { user, host, port } => crate::ssh::open(&user, &host, port, cols, rows, ask),
             Target::Telnet { host, port } => open_telnet(&host, port, cols, rows),
             Target::Serial { port, line } => open_serial(&port, line),
@@ -326,7 +352,11 @@ fn open_local(target: Target, cols: u16, rows: u16) -> Result<Connection, String
         }
         cmd.cwd(dir);
     }
-    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    let wsl = matches!(target, Target::Wsl { .. });
+    let mut child = pair
+        .slave
+        .spawn_command(cmd)
+        .map_err(|e| if wsl { format!("could not start wsl.exe: {e}. Is WSL installed? (wsl --install)") } else { e.to_string() })?;
     let mut killer = child.clone_killer();
     drop(pair.slave);
     let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
@@ -660,6 +690,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(program, file.display().to_string());
         assert_eq!(args, ["--flag", "-x"]);
+    }
+
+    #[test]
+    fn wsl_is_started_with_the_distribution_user_and_folder_given() {
+        let args = |d: &str, u: &str, c: &str| wsl_args(d, u, c);
+        assert_eq!(args("Ubuntu", "alice", "/srv"), ["--distribution", "Ubuntu", "--user", "alice", "--cd", "/srv"]);
+        assert_eq!(args("Ubuntu", "", ""), ["--distribution", "Ubuntu", "--cd", "~"], "no folder given: the Linux home");
+        assert_eq!(args("", "", ""), ["--cd", "~"], "nothing given: the default distribution and user");
+        assert_eq!(args("", "bob", r"C:\Work Files"), ["--user", "bob", "--cd", r"C:\Work Files"], "a folder with spaces is one argument");
+        let target = Target::Wsl { distribution: "Ubuntu 22".into(), user: String::new(), directory: String::new() };
+        assert_eq!(target.pty_command().unwrap(), ("wsl.exe".to_string(), vec!["--distribution".to_string(), "Ubuntu 22".to_string(), "--cd".to_string(), "~".to_string()]));
+        assert!(target.start_directory().is_none(), "the folder is for wsl.exe, not for the process");
+    }
+
+    #[test]
+    fn wsl_labels_say_which_distribution_and_user() {
+        let wsl = |d: &str, u: &str| Target::Wsl { distribution: d.into(), user: u.into(), directory: String::new() }.label();
+        assert_eq!(wsl("", ""), "(default distribution)");
+        assert_eq!(wsl("Ubuntu", ""), "Ubuntu");
+        assert_eq!(wsl("Ubuntu", "alice"), "alice@Ubuntu");
+        assert_eq!(wsl("", "alice"), "alice@(default distribution)");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn wsl_cannot_be_opened_away_from_windows() {
+        let target = Target::Wsl { distribution: String::new(), user: String::new(), directory: String::new() };
+        assert!(Connection::open(target, 80, 24, None).err().unwrap().contains("only available on Windows"));
     }
 
     #[test]

@@ -32,6 +32,13 @@ equivalent in the serial driver and are not used.
 dropped if it would be off every monitor, checked on Windows only) and the last profile connected, written as
 soon as it is used. The profiles list starts with that profile selected.
 
+WSL (`Endpoint::Wsl` / `Target::Wsl`, `wsl.rs`) runs `wsl.exe` on a local PTY like a local shell, with
+`--distribution`, `--user` and `--cd` built by `transport::wsl_args` (an empty folder gives `--cd ~`, since
+`wsl.exe` would otherwise use the Windows folder the app was started from). `wsl::Wsl` asks `wsl.exe --status`
+and `--list --quiet` (UTF-16 output, default distribution first) on a background thread at start-up and on
+Refresh, and the UI polls it: the WSL type in the New profile pop-up is disabled until it is ready. Not
+verified on a Windows without WSL: it is taken to be absent when `--status` fails and nothing can be listed.
+
 Remembered SSH passwords (`secrets.rs`) live in the system credential store through the `keyring` crate (Windows
 Credential Manager, macOS Keychain, Linux Secret Service), never in `profiles.json`, which only has a
 `password_saved` flag. A secret is keyed by profile id and stores the user, host and port it was saved for, and
