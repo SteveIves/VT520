@@ -23,6 +23,8 @@ is the first target.
 The user guide, with how to download, install, configure profiles and connect, is at
 **<https://steveives.github.io/VT520/>** (its source is in `site/`; see [docs/SITE.md](docs/SITE.md)).
 
+The program collects no information about you; see the [privacy policy](PRIVACY.md).
+
 ## Installing
 
 Download the package for your system from the
