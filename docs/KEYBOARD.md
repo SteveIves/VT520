@@ -21,15 +21,15 @@ table 8-12, keypad tables 8-4/8-5, DECCKM/DECBKM/LNM/KAM, VT and IBM PC styles).
   Escape themselves, before it reaches the keyboard mapping.
 - **Ctrl+Insert and Shift+Delete** send Insert Here and Remove with the modifier (`CSI 2;5~`,
   `CSI 3;2~`). On Windows, egui-winit would read them as copy and cut, so the message hook takes them.
-  **Shift+Insert** pastes. (Ctrl+C, Ctrl+X still send their control characters until there is text
-  selection to copy.)
+  **Shift+Insert** pastes. (Ctrl+C and Ctrl+X still send their control characters; copying is done by
+  selecting text with the mouse.)
 - **F13 to F20** are **Alt+F3 to Alt+F10** (Ctrl+Shift+F1 to F10 reach F11 to F20 too). Alt on F1, F2,
   F11 and F12 is an ordinary modifier. Shift and Ctrl are kept, so Shift+Alt+F3 is Shift+F13.
 - **PF1 to PF4** are the top row of the numeric keypad: **Num Lock, `/`, `*`, `-`**. They send
   `SS3 P/Q/R/S` in every mode (VT52 mode: `ESC P/Q/R/S`), and DECPFK can reprogram them (stations
   90, 95, 100, 105). While a connected terminal has the keyboard the app keeps the real Num Lock on,
   so the keypad is numeric, and puts it back as it found it when the terminal loses the keyboard.
-- Ctrl+C, Ctrl+X reach the host as control characters (there is no text selection yet).
+- Ctrl+C, Ctrl+X reach the host as control characters. Selecting text with the mouse copies it (see `selection.rs`).
   Ctrl+V pastes. Ctrl+PageUp / Ctrl+PageDown switch tabs.
 
 ## How the Windows-only keys get in
