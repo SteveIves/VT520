@@ -7,5 +7,5 @@ pub mod parser;
 pub mod screen;
 mod terminal;
 
-pub use screen::{Attr, Cell, LineAttr};
+pub use screen::{Attr, Cell, Color, LineAttr};
 pub use terminal::{KeyAction, KeyboardModes, Terminal, TerminalConfig};

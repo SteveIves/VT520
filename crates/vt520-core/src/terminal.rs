@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 use crate::charset::{Charset, Nrc};
 use crate::drcs::{LoadParams, SoftFonts};
 use crate::parser::{Params, Parser, Perform};
-use crate::screen::{Attr, Cell, Line, LineAttr, Page, MAX_COLS};
+use crate::screen::{Attr, Cell, Color, Line, LineAttr, Page, MAX_COLS};
 
 const MIN_WINDOW_COLS: usize = 20;
 const MIN_WINDOW_ROWS: usize = 4;
@@ -92,7 +92,10 @@ impl Default for TerminalConfig {
 enum Erase {
     Normal,
     Selective,
+    /// ED 2: every cell, guarded or not.
     Force,
+    /// DECERA: every cell in a rectangle.
+    Rect,
 }
 
 const SLPP_VALUES: [usize; 9] = [24, 25, 36, 41, 42, 48, 52, 53, 72];
@@ -716,21 +719,31 @@ impl Core {
         }
     }
 
+    /// The cell that erasing, inserting, deleting and scrolling leave behind: a space that keeps the
+    /// current background colour but none of the other attributes (background-colour erase, as colour
+    /// terminals and the hosts written for them expect).
+    /// TODO(verify): the programmer manual has no colour, so this follows xterm.
+    fn blank_cell(&self) -> Cell {
+        Cell { attr: Attr { flags: 0, fg: Color::Default, bg: self.attr.bg }, ..Cell::default() }
+    }
+
     /// Shift cells `col..=right` right by `n`, blanking the vacated cells.
     fn insert_cells(&mut self, row: usize, col: usize, right: usize, n: usize) {
         let n = n.min(right + 1 - col);
+        let blank = self.blank_cell();
         let cells = &mut self.page().lines[row].cells;
         for c in (col..=right).rev() {
-            cells[c] = if c >= col + n { cells[c - n] } else { Cell::default() };
+            cells[c] = if c >= col + n { cells[c - n] } else { blank };
         }
     }
 
     /// Shift cells `col..=right` left by `n`, blanking the cells at the right.
     fn delete_cells(&mut self, row: usize, col: usize, right: usize, n: usize) {
         let n = n.min(right + 1 - col);
+        let blank = self.blank_cell();
         let cells = &mut self.page().lines[row].cells;
         for c in col..=right {
-            cells[c] = if c + n <= right { cells[c + n] } else { Cell::default() };
+            cells[c] = if c + n <= right { cells[c + n] } else { blank };
         }
     }
 
@@ -901,7 +914,7 @@ impl Core {
                 (l, r)
             };
             for c in c0..=c1 {
-                let a = &mut self.pages[self.cur_page].lines[row].cells[c].attr.0;
+                let a = &mut self.pages[self.cur_page].lines[row].cells[c].attr.flags;
                 *a = ((*a & !clear) | set) ^ toggle;
             }
         }
@@ -937,25 +950,27 @@ impl Core {
         if self.full_width() {
             let save = save && top == 0 && bottom + 1 == self.rows && self.cur_page == 0 && self.parked.is_none();
             let mut gone = Vec::new();
+            let bg = self.attr.bg;
             let lines = &mut self.page().lines;
             if save {
                 for l in &mut lines[..n] {
-                    gone.push(std::mem::replace(l, Line::blank()));
+                    gone.push(std::mem::replace(l, Line::blank_with(bg)));
                 }
             }
             lines[top..=bottom].rotate_left(n);
             for l in &mut lines[bottom + 1 - n..=bottom] {
-                *l = Line::blank();
+                *l = Line::blank_with(bg);
             }
             for l in gone {
                 self.push_history(l);
             }
         } else {
             let (l, r) = (self.lm(), self.region_right());
+            let blank = self.blank_cell();
             let lines = &mut self.page().lines;
             for row in top..=bottom {
                 for c in l..=r {
-                    lines[row].cells[c] = if row + n <= bottom { lines[row + n].cells[c] } else { Cell::default() };
+                    lines[row].cells[c] = if row + n <= bottom { lines[row + n].cells[c] } else { blank };
                 }
             }
         }
@@ -994,17 +1009,19 @@ impl Core {
             return;
         }
         if self.full_width() {
+            let bg = self.attr.bg;
             let lines = &mut self.page().lines;
             lines[top..=bottom].rotate_right(n);
             for l in &mut lines[top..top + n] {
-                *l = Line::blank();
+                *l = Line::blank_with(bg);
             }
         } else {
             let (l, r) = (self.lm(), self.region_right());
+            let blank = self.blank_cell();
             let lines = &mut self.page().lines;
             for row in (top..=bottom).rev() {
                 for c in l..=r {
-                    lines[row].cells[c] = if row >= top + n { lines[row - n].cells[c] } else { Cell::default() };
+                    lines[row].cells[c] = if row >= top + n { lines[row - n].cells[c] } else { blank };
                 }
             }
         }
@@ -1103,6 +1120,7 @@ impl Core {
     // ---- erasing ---------------------------------------------------------
 
     fn erase_cells(&mut self, row: usize, c0: usize, c1: usize, mode: Erase) {
+        let blank = self.blank_cell();
         let cells = &mut self.page().lines[row].cells;
         for c in c0..=c1.min(MAX_COLS - 1) {
             match mode {
@@ -1115,10 +1133,12 @@ impl Core {
                 // ED/EL/ECH: skip ISO guarded cells; DECSCA protection does not matter.
                 Erase::Normal => {
                     if !cells[c].guarded {
-                        cells[c] = Cell::default();
+                        cells[c] = blank;
                     }
                 }
-                Erase::Force => cells[c] = Cell::default(),
+                Erase::Force => cells[c] = blank,
+                // Rectangular erase leaves the colours alone, as DECALN and DECSERA do.
+                Erase::Rect => cells[c] = Cell::default(),
             }
         }
     }
@@ -1226,7 +1246,7 @@ impl Core {
     fn erase_rect(&mut self, p: &Params, selective: bool) {
         let Some((t, l, b, r)) = self.rect(p, 0) else { return };
         for row in t..=b {
-            self.erase_cells(row, l, r, if selective { Erase::Selective } else { Erase::Force });
+            self.erase_cells(row, l, r, if selective { Erase::Selective } else { Erase::Rect });
         }
     }
 
@@ -1578,6 +1598,15 @@ impl Core {
                 s.push_str(code);
             }
         }
+        for (color, base, bright, extended) in [(self.attr.fg, 30, 90, 38), (self.attr.bg, 40, 100, 48)] {
+            match color {
+                Color::Default => {}
+                Color::Indexed(n) if n < 8 => s.push_str(&format!(";{}", base + u16::from(n))),
+                Color::Indexed(n) if n < 16 => s.push_str(&format!(";{}", bright + u16::from(n) - 8)),
+                Color::Indexed(n) => s.push_str(&format!(";{extended};5;{n}")),
+                Color::Rgb(r, g, b) => s.push_str(&format!(";{extended};2;{r};{g};{b}")),
+            }
+        }
         s
     }
 
@@ -1617,11 +1646,19 @@ impl Core {
             self.attr = Attr::default();
             return;
         }
-        for v in p.iter() {
-            match v.unwrap_or(0) {
+        let mut i = 0;
+        while i < p.len() {
+            let v = p.raw(i).unwrap_or(0);
+            // Colon sub-parameters that belong to this code (`4:3`, `38:2::r:g:b`).
+            let mut end = i + 1;
+            while end < p.len() && p.is_sub(end) {
+                end += 1;
+            }
+            match v {
                 0 => self.attr = Attr::default(),
                 1 => self.attr.set(Attr::BOLD, true),
-                4 => self.attr.set(Attr::UNDERLINE, true),
+                // `4:0` is underline off and `4:n` a style of underline; only the plain one is drawn.
+                4 => self.attr.set(Attr::UNDERLINE, !(end > i + 1 && p.get0(i + 1) == 0)),
                 5 => self.attr.set(Attr::BLINK, true),
                 7 => self.attr.set(Attr::REVERSE, true),
                 8 => self.attr.set(Attr::INVISIBLE, true),
@@ -1631,8 +1668,55 @@ impl Core {
                 25 if self.level >= 2 => self.attr.set(Attr::BLINK, false),
                 27 if self.level >= 2 => self.attr.set(Attr::REVERSE, false),
                 28 => self.attr.set(Attr::INVISIBLE, false),
+                30..=37 => self.attr.fg = Color::Indexed((v - 30) as u8),
+                39 => self.attr.fg = Color::Default,
+                40..=47 => self.attr.bg = Color::Indexed((v - 40) as u8),
+                49 => self.attr.bg = Color::Default,
+                90..=97 => self.attr.fg = Color::Indexed((v - 90) as u8 + 8),
+                100..=107 => self.attr.bg = Color::Indexed((v - 100) as u8 + 8),
+                // 38 and 48 set the foreground and background, 58 an underline colour that is not drawn
+                // but must still be skipped, or its `5` would read as "blink".
+                38 | 48 | 58 => match Self::extended_color(p, i, end) {
+                    // A malformed or truncated colour ends the sequence, as in xterm.
+                    None => return,
+                    Some((color, next)) => {
+                        match v {
+                            38 => self.attr.fg = color,
+                            48 => self.attr.bg = color,
+                            _ => {}
+                        }
+                        i = next;
+                        continue;
+                    }
+                },
                 _ => {}
             }
+            i = end;
+        }
+    }
+
+    /// The colour introduced by SGR 38, 48 or 58 at parameter `i`, and the index of the next parameter.
+    /// `end` is the end of `i`'s colon sub-parameters. Both `38;5;n` and `38:5:n` (and the true-colour
+    /// forms `38;2;r;g;b`, `38:2:r:g:b` and `38:2::r:g:b` with an empty colour-space slot) are read.
+    /// `None` means the colour is truncated or invalid.
+    fn extended_color(p: &Params, i: usize, end: usize) -> Option<(Color, usize)> {
+        let byte = |v: u16| u8::try_from(v).ok();
+        if end > i + 1 {
+            // Colon form: everything is inside this parameter's sub-parameters.
+            let sub: Vec<u16> = (i + 1..end).map(|k| p.get0(k)).collect();
+            let color = match sub.as_slice() {
+                [5, n] => Color::Indexed(byte(*n)?),
+                [2, r, g, b] | [2, _, r, g, b] => Color::Rgb(byte(*r)?, byte(*g)?, byte(*b)?),
+                _ => return None,
+            };
+            return Some((color, end));
+        }
+        match p.get0(i + 1) {
+            5 if i + 2 < p.len() => Some((Color::Indexed(byte(p.get0(i + 2))?), i + 3)),
+            2 if i + 4 < p.len() => {
+                Some((Color::Rgb(byte(p.get0(i + 2))?, byte(p.get0(i + 3))?, byte(p.get0(i + 4))?), i + 5))
+            }
+            _ => None,
         }
     }
 
@@ -2172,7 +2256,7 @@ impl Core {
                 }
                 self.cur_page = (pg - 1).min(self.pages.len() - 1);
                 self.modes.origin = flags & 1 != 0;
-                self.attr = Attr(0);
+                self.attr = Attr::default();
                 for (bit, flag) in [(1, Attr::BOLD), (2, Attr::UNDERLINE), (4, Attr::BLINK), (8, Attr::REVERSE)] {
                     self.attr.set(flag, rend & bit != 0);
                 }
