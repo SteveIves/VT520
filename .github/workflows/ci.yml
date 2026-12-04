@@ -1,8 +1,9 @@
 name: CI
 
+# Runs on pull requests, and from the release workflow; not on every push to master, which would repeat
+# what the pull request already ran. A change pushed straight to master is first tested by the next
+# pull request or release.
 on:
-  push:
-    branches: [master]
   pull_request:
   # Also run by the release workflow, so a release is only made from code that passes.
   workflow_call:
