@@ -257,6 +257,8 @@ pub const DEFAULT_SCROLLBACK: usize = 10_000;
 pub(crate) struct Core {
     rows: usize,
     cols: usize,
+    /// The size the window last gave the display (`resize_window`), kept across a hard reset.
+    fitted: Option<(usize, usize)>,
     pages: Vec<Page>,
     cur_page: usize,
     row: usize,
@@ -342,6 +344,7 @@ impl Core {
         let mut c = Core {
             rows: 24,
             cols: 80,
+            fitted: None,
             pages: Vec::new(),
             cur_page: 0,
             row: 0,
@@ -555,10 +558,14 @@ impl Core {
         for &(m, v) in &cfg.private_modes {
             self.inert.insert(m, v);
         }
-        self.cols = if cfg.columns_132 { 132 } else { 80 };
+        // A hard reset (RIS, or the DECSCL a host sends when it picks its level, as OpenVMS does at login) goes back
+        // to the Set-Up size, 80 or 132 by 24. A window that sets the size keeps its own: the Set-Up values date from
+        // terminals that had two sizes, and a window that shrank to 80x24 on every login would be of no use.
+        let (cols, rows) = self.fitted.unwrap_or((if cfg.columns_132 { 132 } else { 80 }, cfg.lines_per_page));
+        self.cols = cols;
         self.cur_page = 0;
         self.pages.clear();
-        self.set_rows(cfg.lines_per_page);
+        self.set_rows(rows);
         self.clear_all_pages();
         self.soft_reset();
         // soft_reset restores the fixed Table 5-6 values; a hard reset recalls the saved Set-Up ones.
@@ -1411,6 +1418,7 @@ impl Core {
     pub fn resize_window(&mut self, cols: usize, rows: usize) {
         let cols = cols.clamp(MIN_WINDOW_COLS, MAX_COLS);
         let rows = rows.clamp(MIN_WINDOW_ROWS, MAX_WINDOW_ROWS);
+        self.fitted = Some((cols, rows));
         if cols == self.cols && rows == self.rows {
             return;
         }

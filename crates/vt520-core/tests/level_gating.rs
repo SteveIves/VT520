@@ -149,3 +149,20 @@ fn decrqde_reports_the_displayed_extent() {
     assert_eq!(reply(&mut t), "[24;80;1;1;1\"w");
     assert_eq!(reply(&mut term(&format!("{L1}[\"v"))), "", "VT100 mode has no such query");
 }
+
+#[test]
+fn a_hard_reset_keeps_the_size_the_window_gave_the_display() {
+    // OpenVMS sends DECSCL at login; the window must not shrink to the Set-Up's 80x24.
+    for reset in ["\x1b[65\"p", "\x1b[62\"p", "\x1bc"] {
+        let mut t = Terminal::new();
+        t.resize_window(120, 40);
+        t.feed(reset.as_bytes());
+        assert_eq!((t.cols(), t.rows()), (120, 40), "{reset:?}");
+    }
+    // Without a window-given size the Set-Up's own is still used, and a host can still change it.
+    let mut t = Terminal::new();
+    t.feed(b"\x1b[?3h");
+    assert_eq!(t.cols(), 132);
+    t.feed(b"\x1bc");
+    assert_eq!((t.cols(), t.rows()), (80, 24));
+}

@@ -265,6 +265,18 @@ impl App {
         self.sessions.get(self.active).map_or(&self.lib.default_prefs, |s| &s.prefs)
     }
 
+    /// A new terminal for `profile`. When its Preferences let the window decide the size, the terminal starts at the
+    /// size the window has room for now, so the host is told the real size when it connects and not the Set-Up's
+    /// 80x24 (the window would only be fitted a frame later, after a login may already have asked).
+    fn new_terminal(&self, profile: u64) -> Terminal {
+        let mut t = Terminal::with_config(self.lib.setup(profile).terminal_config());
+        let change = self.lib.profile(profile).map_or(self.lib.default_prefs.resize, |p| p.prefs.resize) == ResizeMode::ChangeSize;
+        if change && self.last_win.0 > 0 && self.last_win.1 > 0 {
+            t.resize_window(self.last_win.0, self.last_win.1);
+        }
+        t
+    }
+
     /// Start opening a connection without blocking the window. `poll_pending` finishes the job.
     /// With `reuse`, the connection replaces the ended one in that tab instead of opening a new tab.
     /// `profile` is the profile it belongs to; its Set-Up shapes the new terminal.
@@ -272,7 +284,7 @@ impl App {
         let (term, cols, rows) = match reuse.and_then(|i| self.sessions.get(i)) {
             Some(s) => (None, s.term.cols() as u16, s.term.rows() as u16),
             None => {
-                let t = Terminal::with_config(self.lib.setup(profile).terminal_config());
+                let t = self.new_terminal(profile);
                 let (c, r) = (t.cols() as u16, t.rows() as u16);
                 (Some(t), c, r)
             }
@@ -329,7 +341,7 @@ impl App {
 
     /// Open a tab straight away; it shows the progress and asks its questions itself.
     fn open_in_tab(&mut self, ctx: &egui::Context, profile: u64, target: Target) {
-        let term = Terminal::with_config(self.lib.setup(profile).terminal_config());
+        let term = self.new_terminal(profile);
         let (outcome, questions, typed) = spawn_open(ctx, target.clone(), term.cols() as u16, term.rows() as u16, self.remembered(profile), self.term_type(profile));
         let mut s = Session::connecting(target, term, Style::IbmPc, outcome, questions);
         s.typed = Some(typed);
