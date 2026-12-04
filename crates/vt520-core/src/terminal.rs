@@ -155,7 +155,6 @@ const INERT_PRIVATE_MODES: &[(u16, bool)] = &[
     (35, false),  // DECHEBM
     (36, false),  // DECHEM
     (57, false),  // DECNAKB
-    (60, false),  // DECHCCM
     (61, true),   // DECVCCM
     (64, true),   // DECPCCM
     (67, false),  // DECBKM
@@ -1424,6 +1423,8 @@ impl Core {
             }
             95 if self.level >= 5 => self.modes.ncsm = on,
             69 | 95 => {}
+            // DECHCCM is always reset and cannot be changed (Table 5-3, footnote).
+            60 => {}
             n => {
                 if let Some(v) = self.inert.get_mut(&n) {
                     *v = on;
@@ -1463,6 +1464,8 @@ impl Core {
             69 if self.level >= 4 => bool_state(self.modes.lrmm),
             95 if self.level >= 5 => bool_state(self.modes.ncsm),
             69 | 95 => 0,
+            // DECHCCM: the manual marks it "always reset ... cannot be changed", which DECRPM reports as 4.
+            60 => 4,
             n => self.inert.get(&n).map_or(0, |&v| bool_state(v)),
         }
     }

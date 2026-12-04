@@ -1,7 +1,7 @@
 # Conformance testing with esctest
 
-Result at the time of writing: **431 passed, 117 failed** (548 tests). The failures are classified
-below. None of the 117 is currently believed to be a VT520 behaviour that the core gets wrong, but
+Result at the time of writing: **432 passed, 116 failed** (548 tests). The failures are classified
+below. None of the 116 is currently believed to be a VT520 behaviour that the core gets wrong, but
 "believed" rests on the manual, not on hardware; see the last section.
 
 ## How to run
@@ -40,7 +40,6 @@ mode 40/41 (80/132 allow, "more fix"), selection data (OSC 52), DECELR locator r
 |---|---|---|
 | DECSTR_DECAWM, DECSET_DECLRMM_ModeNotResetByDECSTR | DECSTR leaves autowrap off (Table 5-6) | autowrap on after reset (xterm quirk; esctest turns it on in its own reset) |
 | DECID_Basic, DECID_8bit | DECID is ignored at VT level 4 and above | a reply |
-| DECRQM_DEC_DECHCCM | not stated | permanently reset |
 | DECRQM_DEC_DECKPM | mode 81 is not in Table 5-5 | recognised |
 | DECDSR_DECMSR | The VT520 has 6 KB of macro space; DECMSR reports free space in 16-byte units (384 when empty) | 0 (esctest assumes no macro support) |
 | DECDSR_DSRMultipleSessionStatus | reply format not given | a reply |

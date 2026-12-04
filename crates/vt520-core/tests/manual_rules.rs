@@ -67,6 +67,14 @@ fn declrmm_survives_soft_reset() {
 }
 
 #[test]
+fn dechccm_is_permanently_reset() {
+    // Manual Table 5-3: ?60 DECHCCM is marked "always reset ... cannot be changed", which DECRPM reports as 4.
+    // esctest DECRQM_DEC_DECHCCM.
+    let mut t = term("[?60$p[?60h[?60$p[?60l[?60$p");
+    assert_eq!(reply(&mut t), "[?60;4$y[?60;4$y[?60;4$y");
+}
+
+#[test]
 fn level_gating() {
     // esctest DECSCL tests: DECRQM needs level 3, DECLRMM level 4, DECNCSM level 5.
     let mut t = term("\x1b[62;1\"p\x1b[?7$p");
