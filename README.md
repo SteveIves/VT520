@@ -4,7 +4,7 @@
 [![Rust](https://img.shields.io/badge/rust-2024_edition-orange?logo=rust)](https://www.rust-lang.org/)
 [![Release](https://img.shields.io/github/v/release/SteveIves/VT520?include_prereleases)](https://github.com/SteveIves/VT520/releases)
 [![License](https://img.shields.io/badge/license-BSD_2--Clause-blue)](LICENSE.md)
-[![Platforms](https://img.shields.io/badge/CI_tested_on-Windows_%7C_Linux-lightgrey)](https://github.com/SteveIves/VT520/actions/workflows/ci.yml)
+[![Platforms](https://img.shields.io/badge/CI_tested_on-Windows-lightgrey)](https://github.com/SteveIves/VT520/actions/workflows/ci.yml)
 
 **THIS APPLICATION IS A WORK IN PROGRESS.** It has not reached what I consider to be a releasable
 1.0 state yet. Basic functionality is working, but a lot more testing is needed before it should
@@ -34,11 +34,11 @@ Download the package for your system from the
 | System | Package | Install |
 |---|---|---|
 | Windows (x64 or ARM64) | `.msi` | Double-click it. |
-| Debian, Ubuntu (amd64 or arm64) | `.deb` | `sudo apt install ./vt520-<version>-linux-amd64.deb` |
-| Fedora, RHEL, openSUSE (x86_64 or aarch64) | `.rpm` | `sudo dnf install ./vt520-<version>-linux-x86_64.rpm` |
 
-**macOS is not currently supported.** There is no macOS package. It is planned for the future: the program was only
-ever built on a build server and never tried on a real Mac, so macOS is switched off until it can be tested properly.
+**Only Windows is supported for now.** Linux and macOS are not currently supported, and there are no packages for
+them, but support for both is planned for the future. The program was only ever built and tested for them on
+build servers, never tried on a real Mac, so their builds, tests and packages are switched off in the project's
+workflows until that can be done properly.
 
 ### These packages are not signed
 
@@ -48,8 +48,6 @@ wrong with the download (the checksums are there to check that). What you will s
 
 - **Windows.** SmartScreen says **"Windows protected your PC"**: choose **More info**, then **Run anyway**.
   The installer's administrator prompt says the publisher is **Unknown**.
-- **Linux.** The packages are not GPG-signed and are not in an apt or yum repository, so install the file you
-  downloaded as shown above. Your package manager may mention that the package is not from a repository.
 
 ## What it does
 

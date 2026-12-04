@@ -94,7 +94,6 @@
     <li><a href="#install">Install</a>
       <ol>
         <li><a href="#install-windows">Windows</a></li>
-        <li><a href="#install-linux">Linux</a></li>
         <li><a href="#unsigned">Warnings about unsigned packages</a></li>
         <li><a href="#uninstall">Updating and uninstalling</a></li>
       </ol>
@@ -187,10 +186,6 @@
   <tbody>
     <tr><td>Windows 10/11, 64-bit Intel or AMD</td><td><code>vt520-&lt;version&gt;-windows-x64.msi</code></td></tr>
     <tr><td>Windows 11 on ARM</td><td><code>vt520-&lt;version&gt;-windows-arm64.msi</code></td></tr>
-    <tr><td>Debian, Ubuntu and relatives, Intel or AMD</td><td><code>vt520-&lt;version&gt;-linux-amd64.deb</code></td></tr>
-    <tr><td>Debian, Ubuntu and relatives, ARM</td><td><code>vt520-&lt;version&gt;-linux-arm64.deb</code></td></tr>
-    <tr><td>Fedora, RHEL, Rocky, openSUSE, Intel or AMD</td><td><code>vt520-&lt;version&gt;-linux-x86_64.rpm</code></td></tr>
-    <tr><td>Fedora, RHEL, Rocky, openSUSE, ARM</td><td><code>vt520-&lt;version&gt;-linux-aarch64.rpm</code></td></tr>
   </tbody>
 </table>
 
@@ -199,15 +194,12 @@
   <code>SHA256SUMS</code> file. To check a download, compare its checksum with the line for that file:
 </p>
 <pre><code># Windows (PowerShell)
-Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256
-
-# Linux
-sha256sum vt520-&lt;version&gt;-linux-amd64.deb</code></pre>
+Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></pre>
 
 <div class="note">
-  <strong>macOS is not currently supported, but it will be.</strong> There is no macOS package yet: the program was
-  only ever built on a build server and never tried on a real Mac, so it is switched off until it can be tested
-  properly. For now Windows and Linux are the supported systems.
+  <strong>Only Windows is supported for now.</strong> Linux and macOS are not currently supported, and there are no
+  packages for them, but support for both is planned for the future. They are switched off until they can be built
+  and tested properly (the program has only ever been tried on build servers, never on a real Mac).
 </div>
 
 
@@ -234,30 +226,11 @@ sha256sum vt520-&lt;version&gt;-linux-amd64.deb</code></pre>
   administrator prompt.
 </p>
 
-<h3 id="install-linux">Linux</h3>
-<p>Install the file you downloaded with your package manager:</p>
-<pre><code># Debian, Ubuntu
-sudo apt install ./vt520-&lt;version&gt;-linux-amd64.deb
-
-# Fedora, RHEL, Rocky, openSUSE
-sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
-<p>
-  The program is installed as <code>/usr/bin/vt520</code> with a desktop entry, so it also appears in your
-  applications menu. Started from a shell it runs on its own and the prompt comes straight back; add
-  <code>--foreground</code> to keep it attached to the shell (useful for seeing its messages).
-  The RPM is built so that it installs on Red Hat Enterprise Linux 9 and later, and the DEB on Ubuntu 22.04 and later.
-</p>
-<p>
-  The packages are not in an apt or yum repository, and are not GPG-signed, so your package manager may mention
-  that the package does not come from a repository. Install the downloaded file as shown above.
-</p>
-
 <h3 id="unsigned">Warnings about unsigned packages</h3>
 <table>
   <thead><tr><th>System</th><th>What you will see</th><th>What to do</th></tr></thead>
   <tbody>
     <tr><td>Windows</td><td>SmartScreen: <em>Windows protected your PC</em>. The installer's administrator prompt names the publisher as <em>Unknown</em>.</td><td>Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</td></tr>
-    <tr><td>Linux</td><td>The package manager notes that the package is not from a repository.</td><td>Nothing; install the downloaded file as shown above.</td></tr>
   </tbody>
 </table>
 
@@ -266,8 +239,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
   <li><strong>Update</strong> by installing a newer package over the old one. On Windows the newer MSI replaces the
     older version.</li>
   <li><strong>Uninstall</strong> in the usual way for your system: <em>Installed apps</em> (or <em>Apps &amp;
-    features</em>) in Windows settings, <code>sudo apt remove vt520</code> or <code>sudo dnf remove vt520</code>
-    on Linux.</li>
+    features</em>) in Windows settings.</li>
   <li>Your profiles and settings are <strong>left behind</strong> when you uninstall, so a later install finds them
     again. They are in <a href="#files">the folder described below</a>; delete it to remove them too.</li>
 </ul>
@@ -729,7 +701,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
     of scope. The screen is white, green or amber on black, as on a real VT520.</li>
   <li><strong>Not done yet:</strong> multiple sessions on one connection, XON/XOFF flow control, the remaining 94-character
     DEC character sets, and a few Set-Up dialogs.</li>
-  <li><strong>macOS</strong> is not currently supported (support is planned for the future), as described under <a href="#download">Download</a>.</li>
+  <li><strong>Linux and macOS</strong> are not currently supported (support for both is planned for the future), as described under <a href="#download">Download</a>.</li>
 </ul>
 
 
