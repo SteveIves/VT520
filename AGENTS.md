@@ -16,8 +16,19 @@ These apply to every pop-up dialog in `vt520`. Open every pop-up with `dialog::m
 - The button row is **right-justified**.
 - The **affirmative (primary) button is rightmost**. Cancel is to its left, and any other choice
   (such as "Don't save") goes between them: on screen, `Cancel  Don't save  Save`.
-- Give the dialog a definite width (`dialog::set_width`) so the right-justified row has an edge to
-  align to.
+- A pop-up whose job is to lead on to another pop-up (the Edit profile pop-up, which opens Set-Up) puts that
+  button at the **left** of the same row as its right-justified Close.
+- `dialog::modal` gives the dialog a definite width so the right-justified row has an edge to align to;
+  use `dialog::modal_of_width` for one with a lot in it (Set-Up and the Edit profile pop-up are pop-ups of this kind).
+
+## Buttons
+
+- **Every button on a page, or in the body of a pop-up, is drawn blue**: use `dialog::default_button`, or
+  `dialog::button_enabled` where it can be greyed out. (The row of buttons at the foot of a pop-up is the
+  exception; see the pop-up rules above: only its affirmative button is highlighted, and Cancel, No and
+  other choices stay plain.)
+- Small controls that are not really actions, such as the `+` in the tab strip, items of a menu and the
+  close button of a tab, are not buttons in this sense and keep their normal look.
 
 ## Versioning
 

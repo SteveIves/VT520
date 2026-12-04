@@ -128,6 +128,51 @@ pub fn theme_button(ui: &mut Ui, light: bool) -> egui::Response {
     response
 }
 
+/// The program options button: a cog, drawn with shapes like the light/dark switch. It looks pressed while the options
+/// pop-up is open.
+pub fn options_button(ui: &mut Ui, showing: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::CLICK);
+    let response = response.on_hover_text("Program options\n\nSettings for VT520 itself, not for any one profile or connection.");
+    let v = ui.style().interact(&response);
+    if response.hovered() || showing {
+        ui.painter().rect_filled(rect, 4.0, v.weak_bg_fill);
+    }
+    let (c, color) = (rect.center(), if ui.is_enabled() { v.fg_stroke.color } else { ui.visuals().weak_text_color() });
+    let painter = ui.painter();
+    // The teeth, then the rim and the hole.
+    for i in 0..8 {
+        let a = i as f32 * std::f32::consts::FRAC_PI_4;
+        let dir = Vec2::new(a.cos(), a.sin());
+        painter.line_segment([c + dir * 6.0, c + dir * 9.0], Stroke::new(3.0, color));
+    }
+    painter.circle_stroke(c, 6.0, Stroke::new(2.0, color));
+    painter.circle_stroke(c, 2.0, Stroke::new(1.5, color));
+    response
+}
+
+/// A zoom button: a plus (`larger`) or a minus, drawn with shapes like the light/dark switch. They make the
+/// text and controls of the whole window bigger or smaller, as Ctrl and + or - do.
+pub fn zoom_button(ui: &mut Ui, larger: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::CLICK);
+    let response = response.on_hover_text(if larger {
+        "Make everything larger\n\nEnlarges the text and controls of the whole window, one step each time. The same as pressing Ctrl and +. Ctrl and 0 go back to 100%."
+    } else {
+        "Make everything smaller\n\nShrinks the text and controls of the whole window, one step each time. The same as pressing Ctrl and -. Ctrl and 0 go back to 100%."
+    });
+    let v = ui.style().interact(&response);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, 4.0, v.weak_bg_fill);
+    }
+    let (c, color) = (rect.center(), if ui.is_enabled() { v.fg_stroke.color } else { ui.visuals().weak_text_color() });
+    let painter = ui.painter();
+    let stroke = Stroke::new(2.0, color);
+    painter.line_segment([c - Vec2::new(5.5, 0.0), c + Vec2::new(5.5, 0.0)], stroke);
+    if larger {
+        painter.line_segment([c - Vec2::new(0.0, 5.5), c + Vec2::new(0.0, 5.5)], stroke);
+    }
+    response
+}
+
 /// The About button: an "i" in a circle, drawn with shapes like the light/dark switch. It looks
 /// pressed while the About view is showing.
 pub fn about_button(ui: &mut Ui, showing: bool) -> egui::Response {

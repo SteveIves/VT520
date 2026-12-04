@@ -4,6 +4,7 @@
 
 mod app;
 mod dialog;
+mod filepick;
 mod font;
 mod input;
 mod jumplist;

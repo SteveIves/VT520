@@ -6,6 +6,7 @@ use crate::profiles::Endpoint;
 use crate::secrets::{self, OsStore};
 use crate::settings_ui::{self, PasswordAction, PasswordPanel, PrefsInfo};
 use eframe::egui::{Key, Modifiers};
+use std::sync::mpsc::Receiver;
 
 /// What the Profiles page is editing.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,19 +16,6 @@ pub enum EditTarget {
     Defaults,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Section {
-    Details,
-    SetUp,
-    Prefs,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Page {
-    List,
-    Edit(EditTarget, Section),
-}
-
 /// A pop-up opened from the list.
 pub enum ListDialog {
     New { name: String, kind: Kind, error: Option<String>, fresh: bool },
@@ -35,10 +23,16 @@ pub enum ListDialog {
 }
 
 pub struct PageState {
-    pub page: Page,
+    /// The pop-up that edits a profile (what it connects to, and its Preferences), or the defaults new profiles start
+    /// from (their Preferences), when it is open.
+    pub edit: Option<EditTarget>,
     /// The row picked in the list.
     pub selected: Option<u64>,
     pub dialog: Option<ListDialog>,
+    /// The Set-Up or Preferences pop-up that is open, and what it edits.
+    pub settings: Option<EditTarget>,
+    /// The file picker for the font, while it is open.
+    font_pick: Option<Receiver<Option<PathBuf>>>,
     setup_menu: String,
     /// The Set-Up values as they were when the Set-Up page was opened, for "Restore settings".
     snapshot: Option<(EditTarget, Settings)>,
@@ -54,10 +48,30 @@ pub struct PageState {
 }
 
 impl PageState {
-    /// Back to the list, forgetting what an edit page was holding on to.
-    pub fn show_list(&mut self) {
-        self.page = Page::List;
+    /// Open the pop-up that edits `target`.
+    pub fn open_edit(&mut self, target: EditTarget) {
+        self.edit = Some(target);
+        // Look again for the password in the credential store, and start with an empty box.
+        self.password_checked = None;
+        self.password_input.clear();
+        self.password_error = None;
+    }
+
+    /// Open the Set-Up pop-up for `target`.
+    pub fn open_settings(&mut self, target: EditTarget) {
+        self.settings = Some(target);
+    }
+
+    /// Close the pop-up, forgetting what it was holding on to.
+    fn close_settings(&mut self) {
+        self.settings = None;
         self.snapshot = None;
+    }
+
+    /// Close the pop-up that edits a profile.
+    fn close_edit(&mut self) {
+        self.edit = None;
+        self.font_pick = None;
     }
 
     /// The list page, with `selected` picked to begin with.
@@ -68,7 +82,7 @@ impl PageState {
 
 impl Default for PageState {
     fn default() -> Self {
-        PageState { page: Page::List, selected: None, dialog: None, setup_menu: "main".into(), snapshot: None, font_check: (String::new(), None), password_input: String::new(), password_error: None, password_checked: None }
+        PageState { edit: None, selected: None, dialog: None, settings: None, font_pick: None, setup_menu: "main".into(), snapshot: None, font_check: (String::new(), None), password_input: String::new(), password_error: None, password_checked: None }
     }
 }
 
@@ -95,6 +109,9 @@ pub struct PasswordOffer {
     pub dont_ask: bool,
 }
 
+/// The width of each button above the list, so they are all the same.
+const ACTION_WIDTH: f32 = 84.0;
+
 /// What the buttons above the list asked for.
 enum ListAction {
     New,
@@ -103,15 +120,12 @@ enum ListAction {
     Copy(u64),
     Delete(u64),
     Connect(u64),
-    Defaults(Section),
+    Defaults,
 }
 
 impl App {
     pub(super) fn profiles_body(&mut self, ui: &mut egui::Ui) {
-        match self.pages.page {
-            Page::List => self.list_page(ui),
-            Page::Edit(target, section) => self.edit_page(ui, target, section),
-        }
+        self.list_page(ui);
     }
 
     /// Once WSL turns out to be there with a distribution in it, add a profile for it that uses the
@@ -314,8 +328,8 @@ impl App {
         for s in self.sessions.iter_mut().filter(|s| s.profile == id) {
             s.profile = 0;
         }
-        if matches!(self.pages.page, Page::Edit(EditTarget::Profile(p), _) if p == id) {
-            self.pages.page = Page::List;
+        if self.pages.edit == Some(EditTarget::Profile(id)) {
+            self.pages.close_edit();
         }
         self.save_profiles();
     }
@@ -328,7 +342,7 @@ impl App {
         let mut action: Option<ListAction> = None;
         // Up and Down move the selection, unless a pop-up or a text field has the keyboard.
         let mut moved = false;
-        let busy = self.pages.dialog.is_some() || self.picker.is_some() || self.pending.is_some() || self.confirm.is_some() || ui.ctx().egui_wants_keyboard_input();
+        let busy = self.pages.dialog.is_some() || self.pages.edit.is_some() || self.pages.settings.is_some() || self.picker.is_some() || self.pending.is_some() || self.confirm.is_some() || ui.ctx().egui_wants_keyboard_input();
         if !busy && !self.lib.profiles.is_empty() {
             let (down, up) = ui.ctx().input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowDown), i.consume_key(Modifiers::NONE, Key::ArrowUp)));
             let ids: Vec<u64> = self.lib.profiles.iter().map(|p| p.id).collect();
@@ -350,43 +364,14 @@ impl App {
                 action = Some(ListAction::Connect(id));
             }
         }
-        ui.strong("Profiles");
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if dialog::default_button(ui, "New\u{2026}").clicked() {
-                action = Some(ListAction::New);
-            }
-            ui.add_enabled_ui(selected.is_some(), |ui| {
-                let id = selected.unwrap_or(0);
-                if dialog::default_button(ui, "Edit\u{2026}").on_hover_text("Change what this profile connects to, its Set-Up and its Preferences").clicked() {
-                    action = Some(ListAction::Edit(id));
-                }
-                if dialog::default_button(ui, "Rename\u{2026}").clicked() {
-                    action = Some(ListAction::Rename(id));
-                }
-                if dialog::default_button(ui, "Copy").clicked() {
-                    action = Some(ListAction::Copy(id));
-                }
-                if dialog::default_button(ui, "Delete").clicked() {
-                    action = Some(ListAction::Delete(id));
-                }
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let id = selected.unwrap_or(0);
-                if ui.add_enabled_ui(selected.is_some(), |ui| dialog::default_button(ui, "Connect")).inner.clicked() {
-                    action = Some(ListAction::Connect(id));
-                }
-            });
-        });
-        ui.separator();
-        let room = (ui.available_height() - 58.0).max(80.0);
+        let room = (ui.available_height() - 42.0).max(80.0);
         egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(room).show(ui, |ui| {
             if self.lib.profiles.is_empty() {
                 ui.label("There are no profiles. Choose New to add one.");
             } else {
                 const COLUMNS: [f32; 3] = [0.0, 0.34, 0.5];
                 let users = crate::ssh::DefaultUser::load(&ssh_dir());
-                table_row(ui, false, &[(COLUMNS[0], "Name"), (COLUMNS[1], "Type"), (COLUMNS[2], "Connects to")], true, false);
+                table_row(ui, false, &[(COLUMNS[0], "Profile name"), (COLUMNS[1], "Type"), (COLUMNS[2], "Connects to")], true, false);
                 for p in &self.lib.profiles {
                     let summary = p.endpoint.summary(&p.setup, &|host| users.for_host(host));
                     let cells = [(COLUMNS[0], p.name.as_str()), (COLUMNS[1], p.endpoint.kind().label()), (COLUMNS[2], summary.as_str())];
@@ -401,7 +386,7 @@ impl App {
                     if r.double_clicked() {
                         action = Some(ListAction::Connect(p.id));
                     }
-                    // Right-click: everything the buttons above do, for this profile.
+                    // Right-click: everything the buttons below do, for this profile.
                     r.context_menu(|ui| {
                         let id = p.id;
                         menu_item(ui, "Connect", &mut action, ListAction::Connect(id));
@@ -413,8 +398,7 @@ impl App {
                         ui.separator();
                         menu_item(ui, "New profile\u{2026}", &mut action, ListAction::New);
                         ui.separator();
-                        menu_item(ui, "Default Set-Up\u{2026}", &mut action, ListAction::Defaults(Section::SetUp));
-                        menu_item(ui, "Default Preferences\u{2026}", &mut action, ListAction::Defaults(Section::Prefs));
+                        menu_item(ui, "New profile settings", &mut action, ListAction::Defaults);
                     });
                 }
             }
@@ -424,33 +408,40 @@ impl App {
             blank.context_menu(|ui| {
                 menu_item(ui, "New profile\u{2026}", &mut action, ListAction::New);
                 ui.separator();
-                menu_item(ui, "Default Set-Up\u{2026}", &mut action, ListAction::Defaults(Section::SetUp));
-                menu_item(ui, "Default Preferences\u{2026}", &mut action, ListAction::Defaults(Section::Prefs));
+                menu_item(ui, "New profile settings", &mut action, ListAction::Defaults);
             });
         });
         ui.separator();
-        // Centred in a band of its own, against the right edge. The row runs right to left, so the
-        // last button comes first.
-        ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if dialog::default_button(ui, "Preferences\u{2026}").clicked() {
-                action = Some(ListAction::Defaults(Section::Prefs));
+        // One row under the list: the buttons that act on the list at the left, and the one for the settings new
+        // profiles start with against the right edge.
+        ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            if dialog::sized_button(ui, "New", ACTION_WIDTH).clicked() {
+                action = Some(ListAction::New);
             }
-            if dialog::default_button(ui, "Set-Up\u{2026}").clicked() {
-                action = Some(ListAction::Defaults(Section::SetUp));
-            }
-            ui.label("Defaults for new profiles:");
+            ui.add_enabled_ui(selected.is_some(), |ui| {
+                let id = selected.unwrap_or(0);
+                if dialog::sized_button(ui, "Edit", ACTION_WIDTH).on_hover_text("Change what this profile connects to and its Preferences, and open its Set-Up").clicked() {
+                    action = Some(ListAction::Edit(id));
+                }
+                if dialog::sized_button(ui, "Rename", ACTION_WIDTH).clicked() {
+                    action = Some(ListAction::Rename(id));
+                }
+                if dialog::sized_button(ui, "Copy", ACTION_WIDTH).clicked() {
+                    action = Some(ListAction::Copy(id));
+                }
+                if dialog::sized_button(ui, "Delete", ACTION_WIDTH).clicked() {
+                    action = Some(ListAction::Delete(id));
+                }
+                if dialog::sized_button(ui, "Connect", ACTION_WIDTH).clicked() {
+                    action = Some(ListAction::Connect(id));
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if dialog::default_button(ui, "New profile settings").on_hover_text("The Preferences and Set-Up that new profiles start with").clicked() {
+                    action = Some(ListAction::Defaults);
+                }
+            });
         });
-        // An option for the whole app, not for a profile.
-        let mut single = self.state.single_instance;
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut single, "Launch all connections in a single window").on_hover_text(
-                "When on, starting VT520 again (such as from the taskbar's Jump List) connects in a new tab of the window already open, instead of opening another window. Takes effect the next time VT520 starts.",
-            );
-        });
-        if single != self.state.single_instance {
-            self.state.single_instance = single;
-            self.save_state();
-        }
         self.pages.selected = selected;
         let ctx = ui.ctx().clone();
         match action {
@@ -458,7 +449,7 @@ impl App {
             Some(ListAction::New) => {
                 self.pages.dialog = Some(ListDialog::New { name: String::new(), kind: Kind::Ssh, error: None, fresh: true });
             }
-            Some(ListAction::Edit(id)) => self.open_edit(EditTarget::Profile(id), Section::Details),
+            Some(ListAction::Edit(id)) => self.open_edit(id),
             Some(ListAction::Rename(id)) => {
                 if let Some(p) = self.lib.profile(id) {
                     self.pages.dialog = Some(ListDialog::Rename { id, name: p.name.clone(), error: None, fresh: true });
@@ -485,146 +476,103 @@ impl App {
                 self.picker = Some(Picker { selected: Some(id), error: None });
                 self.connect_profile(&ctx, id);
             }
-            Some(ListAction::Defaults(section)) => self.open_edit(EditTarget::Defaults, section),
+            Some(ListAction::Defaults) => self.pages.open_edit(EditTarget::Defaults),
         }
     }
 
-    fn edit_page(&mut self, ui: &mut egui::Ui, target: EditTarget, section: Section) {
-        let name = match target {
+    /// The pop-up that edits a profile: what it connects to (and, for a serial port, its line settings), then its
+    /// Preferences. For the defaults that new profiles start from it has the Preferences alone. Its Set-Up button
+    /// opens the Set-Up pop-up on top of it. Every change applies and saves at once, so its one other button just
+    /// closes it.
+    pub(super) fn edit_window(&mut self, ctx: &egui::Context) {
+        let Some(target) = self.pages.edit else { return };
+        let title = match target {
             EditTarget::Profile(id) => match self.lib.profile(id) {
-                Some(p) => p.name.clone(),
+                Some(p) => format!("Edit profile: {}", p.name),
                 None => {
-                    self.pages.page = Page::List;
+                    self.pages.close_edit();
                     return;
                 }
             },
-            EditTarget::Defaults => "Defaults for new profiles".to_string(),
+            EditTarget::Defaults => "New profile settings".to_string(),
         };
-        let sections: &[(Section, &str)] = match target {
-            EditTarget::Profile(_) => &[(Section::Details, "Details"), (Section::SetUp, "Set-Up"), (Section::Prefs, "Preferences")],
-            EditTarget::Defaults => &[(Section::SetUp, "Set-Up"), (Section::Prefs, "Preferences")],
-        };
-        let section = if sections.iter().any(|(s, _)| *s == section) { section } else { sections[0].0 };
-        let mut next = section;
-        let mut back = false;
-        ui.horizontal(|ui| {
-            // The way out of the page (changes are already applied), so it is drawn as the main button.
-            if dialog::default_button(ui, "\u{2190} Profiles").clicked() {
-                back = true;
+        // While its Set-Up is open on top of it, the keys belong to that.
+        let covered = self.pages.settings.is_some();
+        let mut close = false;
+        if !covered {
+            // Escape closes it, and so does Enter, unless a text field is being typed in.
+            let typing = ctx.egui_wants_keyboard_input();
+            close = dialog::escape_pressed(ctx);
+            if !typing && dialog::enter_pressed(ctx) {
+                close = true;
             }
-            ui.strong(&name);
-        });
-        ui.add_space(6.0);
-        let style = tabs::TabStyle::for_window(ui);
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            ui.horizontal(|ui| {
-                for (s, label) in sections {
-                    if tabs::tab(ui, label, *s == section, true, false, &style).clicked {
-                        next = *s;
-                    }
-                }
-            });
-        });
-        ui.add_space(8.0);
-        if back {
-            self.pages.snapshot = None;
-            self.pages.page = Page::List;
-            return;
         }
-
-        let (mut setup_changed, mut prefs_changed, mut endpoint_changed) = (false, false, false);
+        let room = (ctx.content_rect().width() - 80.0).max(320.0);
+        let height = (ctx.content_rect().height() - 220.0).clamp(120.0, 560.0);
+        let mut open = false;
+        let (mut endpoint_changed, mut setup_changed, mut prefs_changed) = (false, false, false);
         {
-            let App { cat, lib, pages, factory, sessions, active, user_font, wsl, .. } = self;
-            // Which tab, if any, is open from this profile: the buttons that act on the screen need it.
-            let live = matches!(target, EditTarget::Profile(id) if sessions.get(*active).is_some_and(|s| s.profile == id));
-            match (section, target) {
-                (Section::Details, EditTarget::Profile(id)) => {
-                    if let Some(p) = lib.profile_mut(id) {
-                        // Another computer's profiles file can say a password is saved when it is not.
-                        if pages.password_checked != Some(id) {
-                            pages.password_checked = Some(id);
-                            pages.password_input.clear();
-                            pages.password_error = None;
-                            if p.password_saved && !secrets::has_password(&OsStore, id) {
-                                p.password_saved = false;
-                                endpoint_changed = true;
-                            }
-                        }
-                        let panel = PasswordPanel { saved: p.password_saved, input: &mut pages.password_input, error: pages.password_error.as_deref() };
-                        let out = settings_ui::details_page(ui, cat, &mut p.endpoint, &mut p.setup, Some(panel), wsl.state());
-                        if out.refresh_wsl {
-                            wsl.refresh();
-                        }
-                        endpoint_changed |= out.endpoint;
-                        setup_changed = out.setup;
-                        match out.password {
-                            Some(PasswordAction::Save(pw)) => match secrets::save_password(&OsStore, id, &p.endpoint, &pw) {
-                                Ok(()) => {
-                                    p.password_saved = true;
-                                    pages.password_error = None;
-                                    endpoint_changed = true;
-                                }
-                                Err(e) => pages.password_error = Some(format!("The password was not saved: {e}")),
-                            },
-                            Some(PasswordAction::Clear) => match secrets::clear_password(&OsStore, id) {
-                                Ok(()) => {
+            let App { cat, lib, pages, wsl, user_font, .. } = self;
+            dialog::modal_of_width(ctx, "edit-profile", &title, 600.0_f32.min(room), |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(height).show(ui, |ui| {
+                    let prefs: &mut Prefs = match target {
+                        EditTarget::Profile(id) => {
+                            let Some(p) = lib.profile_mut(id) else { return };
+                            // Another computer's profiles file can say a password is saved when it is not.
+                            if pages.password_checked != Some(id) {
+                                pages.password_checked = Some(id);
+                                pages.password_input.clear();
+                                pages.password_error = None;
+                                if p.password_saved && !secrets::has_password(&OsStore, id) {
                                     p.password_saved = false;
-                                    pages.password_error = None;
                                     endpoint_changed = true;
                                 }
-                                Err(e) => pages.password_error = Some(format!("The password was not removed: {e}")),
-                            },
-                            None => {}
-                        }
-                    }
-                }
-                (Section::Details, EditTarget::Defaults) => {}
-                (Section::SetUp, _) => {
-                    let (setup, serial) = match target {
-                        EditTarget::Profile(id) => match lib.profile_mut(id) {
-                            Some(p) => (&mut p.setup, matches!(p.endpoint, Endpoint::Serial { .. })),
-                            None => return,
-                        },
-                        EditTarget::Defaults => (&mut lib.default_setup, true),
-                    };
-                    if pages.snapshot.as_ref().map(|(t, _)| *t) != Some(target) {
-                        pages.snapshot = Some((target, setup.clone()));
-                    }
-                    let out = settings_ui::setup_page(ui, cat, setup, &mut pages.setup_menu, serial, live);
-                    setup_changed = out.changed;
-                    match out.action.as_deref() {
-                        Some("clear_display") => {
-                            if let Some(s) = sessions.get_mut(*active) {
-                                s.term.feed(b"\x1b[2J\x1b[H");
                             }
-                        }
-                        Some("reset_session") => {
-                            if let Some(s) = sessions.get_mut(*active) {
-                                s.local(LocalFunction::HardReset);
+                            let panel = PasswordPanel { saved: p.password_saved, input: &mut pages.password_input, error: pages.password_error.as_deref() };
+                            let out = settings_ui::details_page(ui, cat, &mut p.endpoint, &mut p.setup, Some(panel), wsl.state());
+                            if out.refresh_wsl {
+                                wsl.refresh();
                             }
-                        }
-                        Some("restore_settings") => {
-                            if let Some((_, snapshot)) = &pages.snapshot {
-                                *setup = snapshot.clone();
-                                setup_changed = true;
+                            endpoint_changed |= out.endpoint;
+                            setup_changed = out.setup;
+                            match out.password {
+                                Some(PasswordAction::Save(pw)) => match secrets::save_password(&OsStore, id, &p.endpoint, &pw) {
+                                    Ok(()) => {
+                                        p.password_saved = true;
+                                        pages.password_error = None;
+                                        endpoint_changed = true;
+                                    }
+                                    Err(e) => pages.password_error = Some(format!("The password was not saved: {e}")),
+                                },
+                                Some(PasswordAction::Clear) => match secrets::clear_password(&OsStore, id) {
+                                    Ok(()) => {
+                                        p.password_saved = false;
+                                        pages.password_error = None;
+                                        endpoint_changed = true;
+                                    }
+                                    Err(e) => pages.password_error = Some(format!("The password was not removed: {e}")),
+                                },
+                                None => {}
                             }
+                            ui.add_space(14.0);
+                            &mut p.prefs
                         }
-                        Some("restore_factory_defaults") => {
-                            *setup = factory.clone();
-                            setup_changed = true;
-                        }
-                        _ => {}
-                    }
-                }
-                (Section::Prefs, _) => {
-                    let prefs = match target {
-                        EditTarget::Profile(id) => match lib.profile_mut(id) {
-                            Some(p) => &mut p.prefs,
-                            None => return,
-                        },
                         EditTarget::Defaults => &mut lib.default_prefs,
                     };
+                    let prefs_before = prefs.clone();
+                    // The file picker has answered.
+                    if let Some(rx) = &pages.font_pick {
+                        match rx.try_recv() {
+                            Ok(chosen) => {
+                                pages.font_pick = None;
+                                if let Some(path) = chosen {
+                                    prefs.font_file = path.display().to_string();
+                                }
+                            }
+                            Err(TryRecvError::Disconnected) => pages.font_pick = None,
+                            Err(TryRecvError::Empty) => {}
+                        }
+                    }
                     if pages.font_check.0 != prefs.font_file {
                         pages.font_check = (prefs.font_file.clone(), load_ttf(&prefs.font_file).1);
                     }
@@ -634,13 +582,31 @@ impl App {
                         font_error: pages.font_check.1.clone(),
                         trace_path: config_dir().join("trace.log").display().to_string(),
                         font_note: match user_font {
-                            Some(_) => "Font: user BDF file".to_string(),
-                            None => format!("Font: built-in. Put a BDF file at {} to use it.", config_dir().join("font.bdf").display()),
+                            Some(_) => "A BDF font file is installed and is used when no TrueType font is chosen.".to_string(),
+                            None => format!("To use a BDF bitmap font instead of the built-in one, put it at {}.", config_dir().join("font.bdf").display()),
                         },
+                        picking_font: pages.font_pick.is_some(),
+                        is_default: target == EditTarget::Defaults,
                     };
-                    prefs_changed = settings_ui::prefs_page(ui, prefs, &info);
-                }
-            }
+                    let out = settings_ui::prefs_section(ui, prefs, &info);
+                    prefs_changed = out.changed || *prefs != prefs_before;
+                    if out.pick_font {
+                        pages.font_pick = Some(crate::filepick::pick_font());
+                    }
+                });
+                // One row at the foot: VT520 settings at the left, Close at the right.
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if dialog::default_button(ui, "VT520 settings").on_hover_text("The VT520's own Set-Up menus").clicked() {
+                        open = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if dialog::default_button(ui, "Close").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
         }
         if endpoint_changed {
             self.save_profiles();
@@ -653,8 +619,94 @@ impl App {
             self.apply_prefs(target);
             self.save_prefs(target);
         }
-        if next != section {
-            self.pages.page = Page::Edit(target, next);
+        if open {
+            self.pages.open_settings(target);
+        }
+        if close {
+            self.pages.close_edit();
+        }
+    }
+
+    /// The Set-Up pop-up: the VT520's own Set-Up menus, as tabs. It edits a profile's values (or the defaults'), every
+    /// change applying and saving at once, so its one button just closes it.
+    pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
+        let Some(target) = self.pages.settings else { return };
+        let (title, serial) = match target {
+            EditTarget::Profile(id) => match self.lib.profile(id) {
+                Some(p) => (format!("VT520 settings for {}", p.name), matches!(p.endpoint, Endpoint::Serial { .. })),
+                None => {
+                    self.pages.close_settings();
+                    return;
+                }
+            },
+            EditTarget::Defaults => ("VT520 settings for new profiles".to_string(), true),
+        };
+        // Wide enough for the tab of every menu to sit on one row (they wrap in a narrower window).
+        let room = (ctx.content_rect().width() - 80.0).max(320.0);
+        let width = 880.0_f32.min(room);
+        // Escape closes it, and so does Enter, unless a text field is being typed in.
+        let typing = ctx.egui_wants_keyboard_input();
+        let mut close = dialog::escape_pressed(ctx);
+        if !typing && dialog::enter_pressed(ctx) {
+            close = true;
+        }
+        // What is left of the window once the title and the button row are drawn.
+        let height = (ctx.content_rect().height() - 180.0).clamp(160.0, 520.0);
+        let mut setup_changed = false;
+        {
+            let App { cat, lib, pages, factory, sessions, active, .. } = self;
+            // Which tab, if any, is open from this profile: the buttons that act on the screen need it.
+            let live = matches!(target, EditTarget::Profile(id) if sessions.get(*active).is_some_and(|s| s.profile == id));
+            dialog::modal_of_width(ctx, "settings", &title, width, |ui| {
+                let setup = match target {
+                    EditTarget::Profile(id) => match lib.profile_mut(id) {
+                        Some(p) => &mut p.setup,
+                        None => return,
+                    },
+                    EditTarget::Defaults => &mut lib.default_setup,
+                };
+                if pages.snapshot.as_ref().map(|(t, _)| *t) != Some(target) {
+                    pages.snapshot = Some((target, setup.clone()));
+                }
+                let out = settings_ui::setup_page(ui, cat, setup, &mut pages.setup_menu, serial, live, height);
+                setup_changed = out.changed;
+                match out.action.as_deref() {
+                    Some("clear_display") => {
+                        if let Some(s) = sessions.get_mut(*active) {
+                            s.term.feed(b"\x1b[2J\x1b[H");
+                        }
+                    }
+                    Some("reset_session") => {
+                        if let Some(s) = sessions.get_mut(*active) {
+                            s.local(LocalFunction::HardReset);
+                        }
+                    }
+                    Some("restore_settings") => {
+                        if let Some((_, snapshot)) = &pages.snapshot {
+                            *setup = snapshot.clone();
+                            setup_changed = true;
+                        }
+                    }
+                    Some("restore_factory_defaults") => {
+                        *setup = factory.clone();
+                        setup_changed = true;
+                    }
+                    _ => {}
+                }
+                ui.add_space(4.0);
+                dialog::buttons(ui, |ui| {
+                    if dialog::default_button(ui, "Close").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        }
+        if setup_changed {
+            self.apply_setup(target);
+            self.save_setup(target);
+        }
+        if close {
+            self.pages.close_settings();
         }
     }
 
@@ -724,7 +776,7 @@ impl App {
                     self.pages.selected = Some(id);
                     self.save_profiles();
                     // Straight on to filling in what it connects to.
-                    self.open_edit(EditTarget::Profile(id), Section::Details);
+                    self.open_edit(id);
                 }
                 Err(e) => self.pages.dialog = Some(ListDialog::New { name, kind, error: Some(e), fresh: false }),
             },
@@ -766,13 +818,12 @@ impl App {
         let offer = self.pending.as_ref().and_then(|p| self.lib.profile(p.profile)).and_then(|p| p.offer_to_save());
         let mut connect = enter && d.selected.is_some();
         let mut cancel = escape;
-        let mut manage = false;
         let mut panel = None;
         dialog::modal(ctx, "new-connection", "New connection", |ui| {
             // The choice is locked while a connection is being opened.
             ui.add_enabled_ui(!waiting, |ui| {
                 if self.lib.profiles.is_empty() {
-                    ui.label("There are no profiles yet. Choose Manage to add one.");
+                    ui.label("There are no profiles yet. Add one on the Profiles tab.");
                 } else {
                     egui::ScrollArea::vertical().max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
                         let users = crate::ssh::DefaultUser::load(&ssh_dir());
@@ -797,13 +848,10 @@ impl App {
             if let Some(p) = self.pending.as_mut() {
                 panel = pending_panel(ui, p, offer);
             } else {
-                // On screen: Cancel, Manage, Connect.
+                // On screen: Cancel, Connect.
                 dialog::buttons(ui, |ui| {
-                    if ui.add_enabled_ui(d.selected.is_some(), |ui| dialog::default_button(ui, "Connect")).inner.clicked() {
+                    if ui.add_enabled_ui(d.selected.is_some(), |ui| dialog::sized_button(ui, "Connect", ACTION_WIDTH)).inner.clicked() {
                         connect = true;
-                    }
-                    if ui.button("Manage\u{2026}").on_hover_text("Add, change or delete profiles").clicked() {
-                        manage = true;
                     }
                     if ui.button("Cancel").clicked() {
                         cancel = true;
@@ -814,11 +862,6 @@ impl App {
         let selected = d.selected;
         if let Some(a) = panel {
             self.apply_panel(a);
-        } else if manage {
-            self.picker = None;
-            self.pending = None;
-            self.pages.page = Page::List;
-            self.view = View::Profiles;
         } else if connect {
             if let Some(id) = selected {
                 self.pages.selected = Some(id);

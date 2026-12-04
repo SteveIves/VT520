@@ -85,16 +85,25 @@ pub struct State {
     /// The user's choice of light (`true`) or dark (`false`) mode; none until they make one, which
     /// leaves the app following the system.
     pub light_mode: Option<bool>,
+    /// How far the whole window is zoomed (Ctrl and + or -, or the buttons in the tab strip); none until the user
+    /// changes it, which leaves it at normal size.
+    pub zoom: Option<f32>,
     /// A launch while the app is running opens in a tab of that window instead of a new window (on by default). Applies
     /// from the next start, and is read before the window exists, so it lives here and not in Preferences.
     pub single_instance: bool,
+    /// Start with the Profiles list showing (on by default). Off, the window starts on the terminal view, which is
+    /// empty until a connection is opened (the Profiles tab is still there).
+    pub show_profile_list: bool,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { window: None, last_profile: None, recent_profiles: Vec::new(), wsl_profile_done: false, light_mode: None, single_instance: true }
+        State { window: None, last_profile: None, recent_profiles: Vec::new(), wsl_profile_done: false, light_mode: None, zoom: None, single_instance: true, show_profile_list: true }
     }
 }
+
+/// Zoom levels worth using: a saved one outside this (from a damaged or edited file) is ignored.
+pub const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.5..=4.0;
 
 /// How many recent profiles are kept.
 pub const MAX_RECENT_PROFILES: usize = 10;
@@ -106,6 +115,11 @@ impl State {
         self.recent_profiles.retain(|&r| r != id);
         self.recent_profiles.insert(0, id);
         self.recent_profiles.truncate(MAX_RECENT_PROFILES);
+    }
+
+    /// The saved zoom, if it is one to use.
+    pub fn saved_zoom(&self) -> Option<f32> {
+        self.zoom.filter(|z| z.is_finite() && ZOOM_RANGE.contains(z))
     }
 
     /// What was saved, or nothing if there is no file or it cannot be read.
@@ -269,10 +283,18 @@ mod tests {
             recent_profiles: vec![7, 2],
             wsl_profile_done: true,
             light_mode: Some(true),
+            zoom: Some(1.25),
             single_instance: false,
+            show_profile_list: false,
         };
         state.save(&path).unwrap();
         assert_eq!(State::load(&path), state);
+        assert_eq!(state.saved_zoom(), Some(1.25));
+        for bad in [0.0, -1.0, 0.1, 40.0, f32::NAN] {
+            assert_eq!(State { zoom: Some(bad), ..State::default() }.saved_zoom(), None, "{bad}");
+        }
+        assert_eq!(State::default().saved_zoom(), None);
+        assert!(State::default().show_profile_list && State::default().single_instance, "both are on until turned off");
         std::fs::write(&path, r#"{"last_profile": 3}"#).unwrap();
         assert_eq!(State::load(&path), State { window: None, last_profile: Some(3), ..State::default() }, "missing parts are just missing");
         std::fs::write(&path, "{ not json").unwrap();

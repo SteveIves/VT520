@@ -103,7 +103,7 @@
       <ol>
         <li><a href="#profiles-list">The Profiles list</a></li>
         <li><a href="#profiles-new">Making a profile</a></li>
-        <li><a href="#profiles-defaults">Defaults for new profiles</a></li>
+        <li><a href="#profiles-defaults">New profile settings</a></li>
         <li><a href="#profiles-jumplist">Recent profiles on the Windows taskbar</a></li>
       </ol>
     </li>
@@ -256,14 +256,24 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 
 <p>Along the top is the tab strip:</p>
 <ul>
-  <li><strong>+</strong> at the left opens the <a href="#connecting">New connection</a> list, to start a connection in
+  <li>The <strong>Profiles</strong> tab at the left end brings back the list of profiles.</li>
+  <li><strong>+</strong>, next to it and left of the divider, opens the <a href="#connecting">New connection</a> list, to start a connection in
     a new tab.</li>
   <li>One <strong>tab for each open connection</strong>, named after its profile. A tab whose host has hung up is
-    marked <em>(closed)</em>. The <strong>&times;</strong> on a tab closes it.</li>
-  <li>The <strong>Profiles</strong> tab at the right end brings back the list, and the profile pages.</li>
+    marked <em>(closed)</em>. The <strong>&times;</strong> on a tab closes it. While a connection's tab is showing, its
+    name is also the title of the window (which goes back to <em>VT520</em> on the Profiles list).</li>
   <li>The <strong>sun/moon</strong> button switches the whole window between light and dark. It remembers your
     choice; until you make one it follows your system's setting. In light mode the terminal screens change from
     light text on black to dark text on a pale screen of the profile's colour.</li>
+  <li>The <strong>&minus;</strong> and <strong>+</strong> buttons make the text and controls of the whole window
+    smaller or larger, a step at a time. They do the same as <kbd>Ctrl</kbd>+<kbd>-</kbd> and
+    <kbd>Ctrl</kbd>+<kbd>+</kbd> on the keyboard, and <kbd>Ctrl</kbd>+<kbd>0</kbd> goes back to 100%. The percentage
+    appears in the corner for a moment whenever it changes, and is remembered the next time you start VT520.</li>
+  <li>The <strong>cog</strong> button opens the <strong>VT520 Program Options</strong>: settings for VT520 itself rather than
+    for any profile. <em>Launch all connections in a single window</em> is described under
+    <a href="#profiles-jumplist">Recent profiles</a>. <em>Show profile list on startup</em> (on by default) makes
+    VT520 start with the Profiles list showing; with it off, VT520 starts on an empty terminal view, and the
+    Profiles tab is one click away.</li>
   <li>The <strong>(i)</strong> button shows the <a href="#help">About</a> view.</li>
 </ul>
 
@@ -293,19 +303,19 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 </p>
 <p>
   On first run VT520 creates some profiles for you. On Windows these are <strong>Command Prompt</strong>
-  (<code>cmd.exe /D</code>) and <strong>PowerShell</strong> (<code>pwsh.exe -NoProfile</code>, or
-  <code>powershell.exe -NoProfile</code> if PowerShell 7 is not installed), and, if WSL is installed with at least one
+  (<code>cmd.exe</code>) and <strong>PowerShell</strong> (<code>pwsh.exe</code>, or
+  <code>powershell.exe</code> if PowerShell 7 is not installed), both with no arguments, and, if WSL is installed with at least one
   distribution, a <strong>WSL</strong> profile. On Linux and macOS there is one <strong>Bash</strong> profile. They are
   ordinary profiles: edit or delete them as you like.
 </p>
 
 <h3 id="profiles-list">The Profiles list</h3>
-<p>Select a profile, then use the buttons above the list:</p>
+<p>Select a profile, then use the buttons below the list:</p>
 <table>
   <tbody>
-    <tr><th>New…</th><td>Make a new profile (see <a href="#profiles-new">below</a>).</td></tr>
-    <tr><th>Edit…</th><td>Change what the profile connects to, its Set-Up and its Preferences.</td></tr>
-    <tr><th>Rename…</th><td>Change its name. Tabs already open from it are renamed too.</td></tr>
+    <tr><th>New</th><td>Make a new profile (see <a href="#profiles-new">below</a>).</td></tr>
+    <tr><th>Edit</th><td>Change what the profile connects to and its Preferences, and open its Set-Up.</td></tr>
+    <tr><th>Rename</th><td>Change its name. Tabs already open from it are renamed too.</td></tr>
     <tr><th>Copy</th><td>Make a copy, with all of its settings (and its remembered password, if it has one).</td></tr>
     <tr><th>Delete</th><td>Delete it, after asking. Tabs already open from it stay open.</td></tr>
     <tr><th>Connect</th><td>Open the profile in a new tab.</td></tr>
@@ -319,9 +329,9 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 
 <h3 id="profiles-new">Making a profile</h3>
 <p>
-  Choose <strong>New…</strong>, type a <strong>name</strong> (each profile's name must be different), and pick its
+  Choose <strong>New</strong>, type a <strong>name</strong> (each profile's name must be different), and pick its
   <strong>type</strong>: SSH, Telnet, Serial, Local or WSL. WSL is greyed out (hover over it to see why) except on
-  Windows with WSL installed. Choosing <strong>Create</strong> goes straight on to the profile's page.
+  Windows with WSL installed. Choosing <strong>Create</strong> goes straight on to the pop-up that edits the profile.
 </p>
 
 <figure>
@@ -330,20 +340,22 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 </figure>
 
 <p>
-  The profile's page has three sections, <strong>Details</strong>, <strong>Set-Up</strong> and
-  <strong>Preferences</strong>. Every change is saved at once, and applies to the profile's open tabs. Use
-  <strong>&larr; Profiles</strong> to go back to the list.
+  The <strong>Edit profile</strong> pop-up holds the details of what the profile connects to. At its foot,
+  its <a href="#preferences">Preferences</a> follow below, and its <strong>VT520 settings</strong> button opens the
+  profile's own <a href="#setup">Set-Up</a> on top of it. Every change is saved at once, and applies to the
+  profile's open tabs. Use <strong>Close</strong> (or <kbd>Enter</kbd> or <kbd>Escape</kbd>) to finish.
 </p>
 
 <figure>
-  <img src="images/profile-ssh.png" alt="The Details section of an SSH profile: User, Host, Port, and a Password box with Save and Clear buttons.">
-  <figcaption>The Details of an SSH profile. What is in Details depends on the profile's type; see <a href="#types">Profile types</a>.</figcaption>
+  <img src="images/profile-ssh.png" alt="The Edit profile pop-up for an SSH profile: User, Host, Port, and a Password box with Save and Clear buttons.">
+  <figcaption>Editing an SSH profile. What is in the pop-up depends on the profile's type; see <a href="#types">Profile types</a>.</figcaption>
 </figure>
 
-<h3 id="profiles-defaults">Defaults for new profiles</h3>
+<h3 id="profiles-defaults">New profile settings</h3>
 <p>
-  At the bottom of the list, <strong>Defaults for new profiles</strong> has its own <strong>Set-Up…</strong> and
-  <strong>Preferences…</strong> pages. A new profile starts as a copy of these, so set them once to suit you
+  At the right of the buttons below the list, the <strong>New profile settings</strong> button opens the
+  <a href="#preferences">Preferences</a> that new profiles start with (and a <strong>VT520 settings</strong> button for their
+  <a href="#setup">Set-Up</a>). A new profile starts as a copy of these, so set them once to suit you
   (the font, say, or the screen colour). Changing the defaults does not change profiles that already exist.
 </p>
 
@@ -352,12 +364,12 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 <p>
   On Windows, right-click VT520's button on the taskbar (or its Start menu entry) to see a <strong>Recent profiles</strong>
   list: the last ten profiles you connected, the most recent first. Choosing one connects that profile in a new tab of the running window (or opens a new VT520 window if
-  <em>Launch all connections in a single window</em> is off or VT520 is not running), just as <strong>Connect</strong> does. A profile you have deleted is dropped from the list.
+  <em>Launch all connections in a single window</em> (in the Program options) is off or VT520 is not running), just as <strong>Connect</strong> does. A profile you have deleted is dropped from the list.
   To take an entry off the list, right-click it and choose <strong>Remove from this list</strong>.
 </p>
 <p>
-  The <strong>Launch all connections in a single window</strong> checkbox at the bottom of the Profiles list, on by
-  default, applies to the whole app rather than to any one profile. While it is on, starting VT520 again (from a Jump
+  The <strong>Launch all connections in a single window</strong> checkbox in the <strong>VT520 Program Options</strong>
+  (the cog button in the tab strip), on by default, applies to the whole app rather than to any one profile. While it is on, starting VT520 again (from a Jump
   List entry, a shortcut or <code>vt520.exe --profile &lt;name or id&gt;</code>) connects that profile in a new tab of the
   window that is already open and brings it forward; with no profile it just brings the window forward. If a pop-up is
   open the request waits until it is closed. Turn it off to get a new window for every launch. It takes effect the next
@@ -373,12 +385,11 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 <p>
   There are three ways to open a profile in a new tab: <strong>Connect</strong> (or double-click) on the Profiles list,
   or the <strong>+</strong> button in the tab strip, which opens the <strong>New connection</strong> list. In that list,
-  pick a profile and choose <strong>Connect</strong> (or press <kbd>Enter</kbd>, or double-click). <strong>Manage…</strong>
-  takes you to the Profiles list to add or change profiles.
+  pick a profile and choose <strong>Connect</strong> (or press <kbd>Enter</kbd>, or double-click). To add or change profiles, use the Profiles tab.
 </p>
 
 <figure>
-  <img src="images/new-connection.png" alt="The New connection dialog listing the profiles, with Cancel, Manage and Connect buttons.">
+  <img src="images/new-connection.png" alt="The New connection dialog listing the profiles, with Cancel and Connect buttons.">
   <figcaption>The New connection list that the <strong>+</strong> button opens.</figcaption>
 </figure>
 
@@ -423,7 +434,7 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
   Manager, the macOS Keychain, or the Linux Secret Service), <em>not</em> in the profile file. <strong>Clear</strong>
   forgets it. Typing a password at a prompt can offer to remember it too: after a successful login VT520 asks <em>Save
   password?</em>, and its <strong>Don't ask me again</strong> box turns that question off for the profile (it is the
-  <em>Offer to save an SSH password</em> setting in <a href="#preferences">Preferences</a>, where you can turn it on
+  <em>Offer to save SSH passwords</em> setting in <a href="#preferences">Preferences</a>, where you can turn it on
   again).
 </p>
 <div class="note">
@@ -455,8 +466,8 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 </p>
 
 <figure>
-  <img src="images/profile-serial.png" alt="The Details section of a serial profile: Port COM3 with a Detected ports menu, and Line settings for transmit speed, word size, parity and stop bits.">
-  <figcaption>The Details of a serial profile.</figcaption>
+  <img src="images/profile-serial.png" alt="The Edit profile pop-up for a serial profile: Port COM3 with a Detected ports menu, and Line settings for transmit speed, word size, parity and stop bits.">
+  <figcaption>Editing a serial profile.</figcaption>
 </figure>
 
 <p>
@@ -469,8 +480,8 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
   A local profile runs any program on a pseudo-terminal, and shows it in the tab.
 </p>
 <figure>
-  <img src="images/profile-local.png" alt="The Details section of a local profile: Program cmd.exe, Arguments /D, and an empty Start in.">
-  <figcaption>The Details of a local profile.</figcaption>
+  <img src="images/profile-local.png" alt="The Edit profile pop-up for a local profile: Program cmd.exe, Arguments /D, and an empty Start in.">
+  <figcaption>Editing a local profile.</figcaption>
 </figure>
 <table>
   <tbody>
@@ -488,10 +499,10 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 
 <h4>Fancy prompts</h4>
 <p>
-  Prompt tools such as Oh My Posh, Starship and Clink assume a modern terminal. They draw Nerd Font icons and
-  Powerline shapes whose width the terminal and Windows can disagree about, and they redraw the input line using cursor
-  positions based on their own idea of those widths. In a VT520 emulator the result can be a misplaced prompt or extra
-  blank space. The simple fix is to start the shell without them, which gives its own default prompt:
+  Prompt tools such as Oh My Posh, Starship and Clink work, now that ANSI colours are shown, so the starter profiles
+  start the shell as it is. They draw Nerd Font icons and Powerline shapes, so choose a TrueType Nerd Font in
+  <a href="#preferences">Preferences</a> if you want the icons to display. If a prompt is ever misplaced, or you want
+  the shell's own plain prompt, start the shell without them:
 </p>
 <table>
   <thead><tr><th>Shell</th><th>Arguments</th><th>What it skips</th></tr></thead>
@@ -501,8 +512,7 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
   </tbody>
 </table>
 <p>
-  Use a profile with no arguments where you want your usual prompt, and choose a TrueType Nerd Font in
-  <a href="#preferences">Preferences</a> if you want its icons to display.
+  A profile with no arguments gives your usual prompt.
 </p>
 
 <h3 id="wsl">WSL</h3>
@@ -530,12 +540,13 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 
 <p>
   A real VT520 is configured through its Set-Up screens, and VT520 reproduces them. Every profile has its own Set-Up
-  values: open a profile with <strong>Edit…</strong> and choose its <strong>Set-Up</strong> section.
+  values: open a profile with <strong>Edit</strong> and choose its <strong>VT520 settings</strong> button. It opens in a
+  pop-up over the window; close it with <strong>Close</strong>, <kbd>Enter</kbd> or <kbd>Escape</kbd>.
 </p>
 
 <figure>
-  <img src="images/setup.png" alt="The Set-Up section, with a row of menu tabs: actions, session, display, terminal type, keyboard, communication, modem, printer, tabs, language and main.">
-  <figcaption>The Set-Up section has a tab for each of the terminal's menus (shown here on the defaults for new profiles).</figcaption>
+  <img src="images/setup.png" alt="The Set-Up pop-up, with a row of menu tabs: actions, session, display, terminal type, keyboard, communication, modem, printer, tabs, language and main.">
+  <figcaption>The Set-Up pop-up has a tab for each of the terminal's menus (shown here on the defaults for new profiles).</figcaption>
 </figure>
 
 <p>
@@ -559,7 +570,7 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
   calculator. These are shown but marked <em>(not editable here yet)</em> or do nothing.
 </p>
 <p>
-  The <strong>defaults for new profiles</strong> have their own Set-Up page, which is where the factory-default
+  The <strong>defaults for new profiles</strong> have their own Set-Up pop-up (the <strong>New profile settings</strong> button at the bottom of the list, then <strong>VT520 settings</strong>), which is where the factory-default
   values that new profiles start from are kept.
 </p>
 
@@ -567,30 +578,33 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 <h2 id="preferences">Preferences <a class="top" href="#">Top</a></h2>
 
 <p>
-  Preferences are the settings that belong to VT520 the program rather than to the VT520 terminal. Like Set-Up,
-  each profile has its own, and the defaults for new profiles have a page too.
+  Preferences are the settings that belong to VT520 the program rather than to the VT520 terminal. They are in the
+  <strong>Edit</strong> pop-up of a profile, below what it connects to. Like Set-Up, each profile has its own, and the
+  defaults for new profiles have theirs too: use the <strong>New profile settings</strong> button at the bottom of the Profiles list
+  for those. Changes are saved at once, and <strong>Close</strong>, <kbd>Enter</kbd> or <kbd>Escape</kbd> closes the
+  pop-up. Hover the pointer over a setting for an explanation of it.
 </p>
 
 <figure>
-  <img src="images/preferences.png" alt="The Preferences section: when the window is resized, screen colour, font, text encoding, and what happens when the connection ends.">
-  <figcaption>The Preferences section.</figcaption>
+  <img src="images/preferences.png" alt="The Preferences in the Edit pop-up: when the window is resized, screen colour, font, text encoding, and what happens when the connection ends.">
+  <figcaption>The Preferences, in the Edit pop-up (shown here for the defaults for new profiles).</figcaption>
 </figure>
 
 <table>
   <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td>When the window is resized</td><td><strong>Change the number of rows and columns</strong> (the default) keeps the font size and gives the terminal more or fewer rows and columns, as PuTTY does; the host is told the new size. <strong>Scale the font to fill the window</strong> keeps the screen at its size and grows or shrinks the font instead. In the first case you can also choose the font height (or, if you have put a BDF font in place, its magnification, from 1 to 6). These sizes are for a display at 100% scaling and are multiplied by the Windows display scaling, so a height of 16 is 32 pixels tall on a display set to 200%.</td></tr>
-    <tr><td>Screen colour</td><td><strong>white</strong>, <strong>green</strong> or <strong>amber</strong>. This is the colour of text that does not ask for another one.</td></tr>
+    <tr><td>When the window is resized</td><td><strong>Change the number of rows and columns</strong> (the default) keeps the font size and gives the terminal more or fewer rows and columns, as PuTTY does; the host is told the new size. <strong>Scale the font to fill the window</strong> keeps the screen at its size and grows or shrinks the font instead. With the first you can also pick the <strong>font height</strong> from a list (16 by default), or, if you have put a BDF font in place, its magnification, from 1 to 6. These sizes are for a display at 100% scaling and are multiplied by the Windows display scaling, so a height of 16 is 32 pixels tall on a display set to 200%.</td></tr>
+    <tr><td>Screen colour</td><td><strong>White</strong>, <strong>Green</strong> or <strong>Amber</strong>. This is the colour of text that does not ask for another one.</td></tr>
     <tr><td>Show ANSI colours</td><td>On by default. Shows the colours a host asks for: the 16 standard colours, the 256-colour palette and true colour, including coloured backgrounds. The real VT520 is monochrome, so turn this off for the strict look; every cell then uses only the screen colour. In light mode, text colours are darker so they can be read on the pale screen.</td></tr>
     <tr><td>Show bold text in the bright form of its colour</td><td>On by default, as in most terminals: bold text in one of the colours 0 to 7 is drawn in its bright form. Only applies while ANSI colours are on.</td></tr>
-    <tr><td>Terminal type</td><td><strong>vt520</strong> by default. The name a host looks up in its terminal database to learn what this terminal can do: sent as <code>TERM</code> (for a local shell), in the SSH request, and over Telnet. Choose one from the list, or <strong>Other...</strong> to type a name. A host sends colour only if its database says this name has it, and <code>vt520</code> does not, so for coloured output choose <strong>vt525</strong> (8 colours) or <strong>xterm-256color</strong> (256 colours, and true colour from programs that support it). <code>xterm-256color</code> also promises features of xterm that this terminal lacks, such as the alternate screen, so <code>vt525</code> is the safer choice. This is not the Set-Up's <em>Terminal ID to host</em>, which is what the terminal answers when the host asks what it is. A change applies from the next connection; over Telnet the host is also told straight away, though many hosts only read it at login.</td></tr>
-    <tr><td>Scroll-back, lines kept</td><td>How many lines of earlier output to keep so you can scroll back through them. 10,000 by default; the most is 100,000, and 0 turns scroll-back off. See <a href="#scrollback">Scrolling back</a>.</td></tr>
-    <tr><td>TrueType file</td><td>Draw the screen with a monospace TrueType or OpenType font of your choice, such as a Nerd Font for shell prompts, instead of the built-in VT520 font. Type its file name, or leave it empty for the built-in font. Windows keeps fonts you installed for yourself in <code>%LOCALAPPDATA%\Microsoft\Windows\Fonts</code>. A BDF bitmap font can also be used: put it at <code>font.bdf</code> in <a href="#files">the settings folder</a>.</td></tr>
+    <tr><td>Terminal type reported to host</td><td><strong>VT520</strong> by default (sent as <code>vt520</code>). The name a host looks up in its terminal database to learn what this terminal can do: sent as <code>TERM</code> (for a local shell), in the SSH request, and over Telnet. Choose one from the list, or <strong>Other...</strong> to type a name. A host sends colour only if its database says this name has it, and <code>vt520</code> does not, so for coloured output choose <strong>VT525</strong> (8 colours, sent as <code>vt525</code>) or <strong>xterm-256color</strong> (256 colours, and true colour from programs that support it). <code>xterm-256color</code> also promises features of xterm that this terminal lacks, such as the alternate screen, so VT525 is the safer choice. This is not the Set-Up's <em>Terminal ID to host</em>, which is what the terminal answers when the host asks what it is. A change applies from the next connection; over Telnet the host is also told straight away, though many hosts only read it at login.</td></tr>
+    <tr><td>Scroll back lines kept</td><td>How many lines of earlier output to keep so you can scroll back through them. 10,000 by default; the most is 100,000, and 0 turns scroll-back off. See <a href="#scrollback">Scrolling back</a>.</td></tr>
+    <tr><td>Font to use</td><td>Draw the screen with a monospace TrueType or OpenType font of your choice, such as a Nerd Font for shell prompts, instead of the built-in VT520 font. The box shows the chosen file and cannot be typed in: use the <strong>&hellip;</strong> button to pick a file, or <strong>Built-in</strong> to go back to the built-in font. Windows keeps fonts you installed for yourself in <code>%LOCALAPPDATA%\Microsoft\Windows\Fonts</code>. A BDF bitmap font can also be used: put it at <code>font.bdf</code> in <a href="#files">the settings folder</a>.</td></tr>
     <tr><td>Decode host text as UTF-8</td><td>On by default, so accents and symbols from current hosts display correctly. Bytes that are not valid UTF-8 are still shown as VT520 8-bit text, so older hosts keep working. Turn it off for a host that uses accented characters in the old 8-bit way and where you type them: with it on, typed accents are sent as UTF-8.</td></tr>
     <tr><td>Close a tab when the host closes its connection</td><td>Off by default: the tab stays open, showing the end of the session. See <a href="#ended">When a connection ends</a>. It applies to shells and serial ports ending too.</td></tr>
     <tr><td>Ask for SSH passwords and host keys in the terminal</td><td>See <a href="#ssh">SSH</a>.</td></tr>
-    <tr><td>Offer to save an SSH password after I type one at a prompt</td><td>See <a href="#ssh">SSH</a>.</td></tr>
-    <tr><td>Log host traffic</td><td>Writes everything sent and received to <code>trace.log</code> in <a href="#files">the settings folder</a>, for diagnosing a host that misbehaves. Each line says how many milliseconds after the start it happened, and lines marked <code>!</code> are control sequences the terminal ignored (a question the host asks and never gets an answer to shows up there). What you type is logged too, <strong>passwords included</strong>, so remove them before sharing the file. Takes effect the next time the profile is opened.</td></tr>
+    <tr><td>Offer to save SSH passwords</td><td>See <a href="#ssh">SSH</a>.</td></tr>
+    <tr><td>Log host traffic</td><td>Writes everything sent and received to <code>trace.log</code> in <a href="#files">the settings folder</a>, for diagnosing a host that misbehaves. Each line says how many milliseconds after the start it happened, and lines marked <code>!</code> are control sequences the terminal ignored (a question the host asks and never gets an answer to shows up there). What you type is logged too, <strong>passwords included</strong>, so remove them before sharing the file. Takes effect the next time the profile is opened. It can only be turned on in a profile's own Preferences: it is greyed out in the defaults for new profiles.</td></tr>
   </tbody>
 </table>
 
@@ -685,7 +699,7 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
     <tr><td><code>profiles.json</code></td><td>The saved profiles, each with the Set-Up values that differ from the factory settings and its Preferences. Passwords are not in it; they are in the system credential store.</td></tr>
     <tr><td><code>default-settings.json</code></td><td>The Set-Up that new profiles start from.</td></tr>
     <tr><td><code>default-preferences.json</code></td><td>The Preferences that new profiles start from.</td></tr>
-    <tr><td><code>state.json</code></td><td>Where the window was, its size, whether it was maximised, the theme, the profile used last, and whether to launch all connections in a single window.</td></tr>
+    <tr><td><code>state.json</code></td><td>Where the window was, its size, whether it was maximised, the theme, the zoom, the profile used last, and the two Program options (launching all connections in a single window, and showing the profile list on startup).</td></tr>
     <tr><td><code>instance.json</code></td><td>Written while VT520 is running, so that a second launch can find it (see <em>Launch all connections in a single window</em>). Safe to delete.</td></tr>
     <tr><td><code>trace.log</code></td><td>Host traffic, only if you turned on <em>Log host traffic</em>.</td></tr>
     <tr><td><code>font.bdf</code></td><td>Optional: a BDF bitmap font to use instead of the built-in one.</td></tr>
@@ -729,13 +743,13 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 <h3>About, and reporting problems</h3>
 <p>
   The <strong>(i)</strong> button at the right end of the tab strip opens the <strong>About</strong> view, with the
-  version number, a short description, the licence text, and links to this guide, to report a problem, to request a
-  feature, and to the repository. Close it with its <strong>Close</strong> button, <kbd>Enter</kbd> or
+  version number, a short description, the licence text, and links to this guide and the repository (first column) and to request a
+  feature and report a problem (second column). Close it with its <strong>Close</strong> button, <kbd>Enter</kbd> or
   <kbd>Escape</kbd>.
 </p>
 
 <figure>
-  <img src="images/about.png" alt="The About view: the VT520 name and version, a description, links to Documentation, Report a problem, Request a feature and the GitHub repository, and the licence text.">
+  <img src="images/about.png" alt="The About view: the VT520 name and version, a description, links to Documentation, GitHub Repository, Request a feature and Report a problem, and the licence text.">
   <figcaption>The About view. (The version number shown is that of the build the picture was taken from.)</figcaption>
 </figure>
 

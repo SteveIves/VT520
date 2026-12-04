@@ -131,7 +131,7 @@ AppUserModelID `SteveIves.VT520` at the start of `main`, and the Start menu shor
 `packaging/windows/vt520.wxs` carries the same one: if they differ, a pinned shortcut shows a different Jump List
 from the running window. 
 ## Single instance
-`crates/vt520/src/single_instance.rs`. `State::single_instance` (state.json, on by default, set by the checkbox "Launch all connections in a single window" at the foot of the Profiles list; it is app-wide and read before any window exists, so it is not
+`crates/vt520/src/single_instance.rs`. `State::single_instance` (state.json, on by default, set by the checkbox "Launch all connections in a single window" in the Program options (the cog button in the tab strip); it is app-wide and read before any window exists, so it is not
 in `Prefs`) decides it. At start `main` calls `forward`, which reads `instance.json` in the config folder (a loopback
 TCP port and a random token), sends one JSON line `{"token", "profile"}` and waits up to 2 s for `ok`; on success the
 process exits without a window. Otherwise it carries on as the first instance: `App::new` calls `listen`, which binds
