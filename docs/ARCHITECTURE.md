@@ -82,3 +82,13 @@ the rest are xterm-only features or manual-vs-xterm disagreements) and how to ru
 ## Added since the first cut
 DECRQCRA, ISO guarded areas (SPA/EPA), more DSR reports (keyboard, macro space, data integrity, extended CPR),
 conformance-level gating, DECSCL hard reset, DECLRMM line-attribute rules.
+
+## Windows taskbar Jump List
+`crates/vt520/src/jumplist.rs` (Windows only; no-ops elsewhere) builds the "Recent profiles" category of the
+taskbar Jump List with `ICustomDestinationList`, on a short-lived thread. Each entry is a shell link to
+`vt520.exe --profile <id>`; `main.rs` reads that argument and `App::start_up` connects the profile on the first
+frame. The recent profiles are `State::recent_profiles` in `state.json` (most recent first, at most 10, updated in
+`App::connect_profile`); the list is rebuilt at start-up and after each connect. The app sets the explicit
+AppUserModelID `SteveIves.VT520` at the start of `main`, and the Start menu shortcut in
+`packaging/windows/vt520.wxs` carries the same one: if they differ, a pinned shortcut shows a different Jump List
+from the running window. Each Jump List click opens its own window (see issue #15 for forwarding to a running one).
