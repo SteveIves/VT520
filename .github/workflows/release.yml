@@ -5,7 +5,8 @@ name: Release
 # Cargo.toml and this run's number as the build number, and the release tag (v0.9.57) is made by the
 # last job, only when everything has been built and tested. With dry_run ticked (or run from a branch
 # other than master) the packages are built and tested and attached to the run, and nothing is published.
-# The platforms input chooses what is built: all (the default), windows, linux or macos.
+# The platforms input chooses what is built: all (the default), windows or linux. macOS is switched off
+# until there is a Mac to test on; its job below is commented out (see docs/RELEASING.md).
 # See docs/RELEASING.md.
 
 on:
@@ -22,7 +23,6 @@ on:
           - all
           - windows
           - linux
-          - macos
         default: all
 
 permissions:
@@ -43,7 +43,6 @@ jobs:
       publish: ${{ steps.v.outputs.publish }}
       windows: ${{ steps.v.outputs.windows }}
       linux: ${{ steps.v.outputs.linux }}
-      macos: ${{ steps.v.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
       - name: Work out the version
@@ -72,13 +71,13 @@ jobs:
           fi
           # Which platforms to build. Nothing chosen (a run that did not say) means all of them.
           case "${PLATFORMS:-all}" in
-            all | windows | linux | macos) ;;
+            all | windows | linux) ;;
             *)
-              echo "::error::unknown platform '$PLATFORMS': use all, windows, linux or macos"
+              echo "::error::unknown platform '$PLATFORMS': use all, windows or linux"
               exit 1
               ;;
           esac
-          for p in windows linux macos; do
+          for p in windows linux; do
             if [ "${PLATFORMS:-all}" = all ] || [ "${PLATFORMS:-all}" = "$p" ]; then
               echo "$p=true" >> "$GITHUB_OUTPUT"
             else
@@ -249,53 +248,57 @@ jobs:
             dist/*.rpm
           if-no-files-found: error
 
-  macos:
-    # Best effort: never run on real Apple hardware by the maintainer. This only shows that it builds
-    # and starts.
-    needs: check
-    if: needs.check.outputs.macos == 'true'
-    runs-on: macos-latest
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Build for Apple silicon and Intel
-        run: |
-          cargo build -p vt520 --release --locked --target aarch64-apple-darwin
-          cargo build -p vt520 --release --locked --target x86_64-apple-darwin
-          lipo -create -output target/vt520-universal target/aarch64-apple-darwin/release/vt520 target/x86_64-apple-darwin/release/vt520
-          lipo -info target/vt520-universal
-      - name: Make the disk image
-        run: |
-          mkdir dist
-          sh packaging/macos/make-dmg.sh "$VERSION" target/vt520-universal "dist/VT520-$VERSION-macos-universal.dmg"
-      - name: Open the disk image and run the program in it
-        run: |
-          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "dist/VT520-$VERSION-macos-universal.dmg"
-          out=$("$RUNNER_TEMP/dmg/VT520.app/Contents/MacOS/vt520" --version)
-          echo "$out"
-          hdiutil detach "$RUNNER_TEMP/dmg"
-          test "$out" = "VT520 $VERSION"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: package-macos
-          path: dist/*.dmg
-          if-no-files-found: error
+  # macOS is switched off until there is a Mac to test the program on. To bring it back: uncomment this
+  # job, add `macos` to the platforms options and to the `check` job (its outputs and the accepted
+  # values and loop), add it to the `publish` job's needs and condition, and restore the macOS line in
+  # ci.yml's plan job.
+  #
+  # macos:
+  #   # Best effort: never run on real Apple hardware by the maintainer. This only shows that it builds
+  #   # and starts.
+  #   needs: check
+  #   if: needs.check.outputs.macos == 'true'
+  #   runs-on: macos-latest
+  #   env:
+  #     VERSION: ${{ needs.check.outputs.version }}
+  #     MACOSX_DEPLOYMENT_TARGET: "11.0"
+  #   steps:
+  #     - uses: actions/checkout@v7
+  #     - uses: dtolnay/rust-toolchain@stable
+  #       with:
+  #         targets: aarch64-apple-darwin,x86_64-apple-darwin
+  #     - uses: Swatinem/rust-cache@v2
+  #     - name: Build for Apple silicon and Intel
+  #       run: |
+  #         cargo build -p vt520 --release --locked --target aarch64-apple-darwin
+  #         cargo build -p vt520 --release --locked --target x86_64-apple-darwin
+  #         lipo -create -output target/vt520-universal target/aarch64-apple-darwin/release/vt520 target/x86_64-apple-darwin/release/vt520
+  #         lipo -info target/vt520-universal
+  #     - name: Make the disk image
+  #       run: |
+  #         mkdir dist
+  #         sh packaging/macos/make-dmg.sh "$VERSION" target/vt520-universal "dist/VT520-$VERSION-macos-universal.dmg"
+  #     - name: Open the disk image and run the program in it
+  #       run: |
+  #         hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "dist/VT520-$VERSION-macos-universal.dmg"
+  #         out=$("$RUNNER_TEMP/dmg/VT520.app/Contents/MacOS/vt520" --version)
+  #         echo "$out"
+  #         hdiutil detach "$RUNNER_TEMP/dmg"
+  #         test "$out" = "VT520 $VERSION"
+  #     - uses: actions/upload-artifact@v7
+  #       with:
+  #         name: package-macos
+  #         path: dist/*.dmg
+  #         if-no-files-found: error
 
   publish:
-    needs: [check, tests, windows, linux, macos]
+    needs: [check, tests, windows, linux]
     # A job for a platform that was not chosen is skipped, which is fine; one that was chosen must have
     # succeeded. (always() is needed because a skipped job would otherwise skip this one too.)
     if: >-
       ${{ always() && needs.check.outputs.publish == 'true' && needs.tests.result == 'success'
       && (needs.check.outputs.windows != 'true' || needs.windows.result == 'success')
-      && (needs.check.outputs.linux != 'true' || needs.linux.result == 'success')
-      && (needs.check.outputs.macos != 'true' || needs.macos.result == 'success') }}
+      && (needs.check.outputs.linux != 'true' || needs.linux.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

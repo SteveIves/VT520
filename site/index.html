@@ -95,7 +95,6 @@
       <ol>
         <li><a href="#install-windows">Windows</a></li>
         <li><a href="#install-linux">Linux</a></li>
-        <li><a href="#install-macos">macOS</a></li>
         <li><a href="#unsigned">Warnings about unsigned packages</a></li>
         <li><a href="#uninstall">Updating and uninstalling</a></li>
       </ol>
@@ -192,7 +191,6 @@
     <tr><td>Debian, Ubuntu and relatives, ARM</td><td><code>vt520-&lt;version&gt;-linux-arm64.deb</code></td></tr>
     <tr><td>Fedora, RHEL, Rocky, openSUSE, Intel or AMD</td><td><code>vt520-&lt;version&gt;-linux-x86_64.rpm</code></td></tr>
     <tr><td>Fedora, RHEL, Rocky, openSUSE, ARM</td><td><code>vt520-&lt;version&gt;-linux-aarch64.rpm</code></td></tr>
-    <tr><td>macOS, Apple silicon or Intel</td><td><code>VT520-&lt;version&gt;-macos-universal.dmg</code></td></tr>
   </tbody>
 </table>
 
@@ -204,15 +202,11 @@
 Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256
 
 # Linux
-sha256sum vt520-&lt;version&gt;-linux-amd64.deb
-
-# macOS
-shasum -a 256 VT520-&lt;version&gt;-macos-universal.dmg</code></pre>
+sha256sum vt520-&lt;version&gt;-linux-amd64.deb</code></pre>
 
 <div class="note">
-  <strong>macOS is best-effort.</strong> The macOS package is built and started on a build server but has not been
-  tried on a real Mac, so expect rough edges and please <a href="https://github.com/SteveIves/VT520/issues">report them</a>.
-  Windows and Linux are the main targets.
+  <strong>There is no macOS package for now.</strong> It was only ever built on a build server and never tried on a
+  real Mac, so it is switched off until it can be tested properly. Windows and Linux are the supported systems.
 </div>
 
 
@@ -257,23 +251,11 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
   that the package does not come from a repository. Install the downloaded file as shown above.
 </p>
 
-<h3 id="install-macos">macOS</h3>
-<ol>
-  <li>Open the <code>.dmg</code> and drag <strong>VT520</strong> to <strong>Applications</strong>.</li>
-  <li>Try to open it once. macOS will say it <em>cannot be opened because the developer cannot be verified</em> (or
-    that it is <em>damaged</em>).</li>
-  <li>Open <strong>System Settings</strong>, then <strong>Privacy &amp; Security</strong>, and choose <strong>Open
-    Anyway</strong> next to the message about VT520. On older versions of macOS, right-click the app and choose
-    <strong>Open</strong>.</li>
-</ol>
-<p>Or, in Terminal: <code>xattr -dr com.apple.quarantine /Applications/VT520.app</code></p>
-
 <h3 id="unsigned">Warnings about unsigned packages</h3>
 <table>
   <thead><tr><th>System</th><th>What you will see</th><th>What to do</th></tr></thead>
   <tbody>
     <tr><td>Windows</td><td>SmartScreen: <em>Windows protected your PC</em>. The installer's administrator prompt names the publisher as <em>Unknown</em>.</td><td>Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</td></tr>
-    <tr><td>macOS</td><td><em>"VT520" cannot be opened because the developer cannot be verified</em>, or is <em>damaged</em>.</td><td>Use <strong>Open Anyway</strong> in Privacy &amp; Security, or the <code>xattr</code> command above.</td></tr>
     <tr><td>Linux</td><td>The package manager notes that the package is not from a repository.</td><td>Nothing; install the downloaded file as shown above.</td></tr>
   </tbody>
 </table>
@@ -284,7 +266,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
     older version.</li>
   <li><strong>Uninstall</strong> in the usual way for your system: <em>Installed apps</em> (or <em>Apps &amp;
     features</em>) in Windows settings, <code>sudo apt remove vt520</code> or <code>sudo dnf remove vt520</code>
-    on Linux, or drag VT520 from Applications to the Bin on macOS.</li>
+    on Linux.</li>
   <li>Your profiles and settings are <strong>left behind</strong> when you uninstall, so a later install finds them
     again. They are in <a href="#files">the folder described below</a>; delete it to remove them too.</li>
 </ul>
@@ -746,7 +728,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
     of scope. The screen is white, green or amber on black, as on a real VT520.</li>
   <li><strong>Not done yet:</strong> multiple sessions on one connection, XON/XOFF flow control, the remaining 94-character
     DEC character sets, and a few Set-Up dialogs.</li>
-  <li><strong>macOS</strong> support is best-effort, as described under <a href="#download">Download</a>.</li>
+  <li><strong>macOS</strong> has no package for now, as described under <a href="#download">Download</a>.</li>
 </ul>
 
 
@@ -756,7 +738,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
 <table>
   <thead><tr><th>Problem</th><th>What to try</th></tr></thead>
   <tbody>
-    <tr><td>Windows or macOS warns about the installer or app</td><td>This is expected: the packages are not signed. See <a href="#unsigned">Warnings about unsigned packages</a>.</td></tr>
+    <tr><td>Windows warns about the installer</td><td>This is expected: the packages are not signed. See <a href="#unsigned">Warnings about unsigned packages</a>.</td></tr>
     <tr><td>A connection fails with <em>No such host is known</em> or <em>connection refused</em></td><td>Check the profile's Host and Port. The reason is shown in red in the New connection dialog.</td></tr>
     <tr><td>SSH keeps asking for a password</td><td>Keys in <code>~/.ssh</code> and the ssh-agent are tried first. Check that your key is loaded and that the host has its public half. You can also save the password in the profile.</td></tr>
     <tr><td>A shell prompt is misplaced or has extra blank space</td><td>Start the shell without the prompt tool; see <a href="#local">Fancy prompts</a>.</td></tr>

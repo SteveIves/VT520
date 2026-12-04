@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       platforms:
-        description: Which platform to run the tests on (all, windows, linux or macos)
+        description: Which platform to run the tests on (all, windows or linux)
         type: string
         default: all
 
@@ -29,9 +29,10 @@ jobs:
           add() { list="${list:+$list,}$1"; }
           if [ "$p" = all ] || [ "$p" = windows ]; then add '{"os":"windows-latest","experimental":false}'; fi
           if [ "$p" = all ] || [ "$p" = linux ]; then add '{"os":"ubuntu-latest","experimental":false}'; fi
-          # Best effort: nobody has a Mac to try the program on, so a macOS failure is reported but
-          # does not make the run fail.
-          if [ "$p" = all ] || [ "$p" = macos ]; then add '{"os":"macos-latest","experimental":true}'; fi
+          # macOS is switched off until there is a Mac to try the program on (it was only ever built on
+          # a build server, and its runners are often unavailable). To bring it back, restore this line
+          # (and the macos parts of release.yml, see docs/RELEASING.md):
+          # if [ "$p" = all ] || [ "$p" = macos ]; then add '{"os":"macos-latest","experimental":true}'; fi
           echo "matrix={\"include\":[$list]}" >> "$GITHUB_OUTPUT"
 
   test:

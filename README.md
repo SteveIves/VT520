@@ -36,7 +36,9 @@ Download the package for your system from the
 | Windows (x64 or ARM64) | `.msi` | Double-click it. |
 | Debian, Ubuntu (amd64 or arm64) | `.deb` | `sudo apt install ./vt520-<version>-linux-amd64.deb` |
 | Fedora, RHEL, openSUSE (x86_64 or aarch64) | `.rpm` | `sudo dnf install ./vt520-<version>-linux-x86_64.rpm` |
-| macOS (Apple silicon or Intel) | `.dmg` | Open it and drag VT520 to Applications. |
+
+There is no macOS package for now: it was only ever built on a build server and never tried on a real Mac, so
+it is switched off until it can be tested properly.
 
 ### These packages are not signed
 
@@ -46,13 +48,6 @@ wrong with the download (the checksums are there to check that). What you will s
 
 - **Windows.** SmartScreen says **"Windows protected your PC"**: choose **More info**, then **Run anyway**.
   The installer's administrator prompt says the publisher is **Unknown**.
-- **macOS (best-effort).** macOS support is best-effort: the app is built and started on a build server, but has
-  not been tried on a real Mac, so expect rough edges and please
-  [report them](https://github.com/SteveIves/VT520/issues). The app is neither signed nor notarized, so
-  macOS says it **"cannot be opened because the developer cannot be verified"** (or that it is
-  "damaged"). Try to open it once, then go to **System Settings, Privacy & Security** and choose
-  **Open Anyway** next to the message about VT520 (on older macOS, right-click the app and choose
-  **Open**). Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/VT520.app`.
 - **Linux.** The packages are not GPG-signed and are not in an apt or yum repository, so install the file you
   downloaded as shown above. Your package manager may mention that the package is not from a repository.
 
