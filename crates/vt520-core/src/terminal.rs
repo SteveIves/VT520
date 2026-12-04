@@ -3,7 +3,7 @@
 //! Behaviour follows EK-VT520-RM. Where the manual is silent, the choice made is
 //! marked `TODO(verify)`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::charset::{Charset, Nrc};
 use crate::drcs::{LoadParams, SoftFonts};
@@ -245,6 +245,8 @@ const KEY_MEMORY: usize = 768;
 const MACRO_MEMORY: usize = 6144;
 /// Cap on the bytes collected for one control string.
 const DCS_LIMIT: usize = 1 << 16;
+/// Lines of scroll-back kept by default (the application sets it from its Preferences).
+pub const DEFAULT_SCROLLBACK: usize = 10_000;
 
 pub(crate) struct Core {
     rows: usize,
@@ -317,6 +319,13 @@ pub(crate) struct Core {
     /// Printer-to-host session (MC 6 i / MC ? 9 i).
     printer_to_host: bool,
     config: TerminalConfig,
+    /// Lines that have scrolled off the top of the main display, oldest first. Trailing blank cells
+    /// are not stored (see `push_history`).
+    history: VecDeque<Line>,
+    history_limit: usize,
+    /// How many lines have ever scrolled off the top, evicted ones included. Row `r` of the screen
+    /// has the stable line number `scrolled_total + r`, which stays the same as it scrolls away.
+    scrolled_total: usize,
 }
 
 impl Core {
@@ -376,6 +385,9 @@ impl Core {
             printer_controller: false,
             printer_to_host: false,
             config,
+            history: VecDeque::new(),
+            history_limit: DEFAULT_SCROLLBACK,
+            scrolled_total: 0,
         };
         c.hard_reset();
         c
@@ -745,7 +757,7 @@ impl Core {
             // At the bottom margin the region scrolls, but only when the cursor is inside the
             // left/right margins; outside them the cursor stays put.
             if self.col >= self.lm() && self.col <= self.rm() {
-                self.scroll_up(self.top, self.bottom, 1);
+                self.scroll_up_saving(self.top, self.bottom, 1, true);
             }
         } else if self.row + 1 < self.rows {
             self.row += 1;
@@ -912,15 +924,31 @@ impl Core {
 
     /// Scroll lines `top..=bottom` up by `n` within the left/right margins.
     fn scroll_up(&mut self, top: usize, bottom: usize, n: usize) {
+        self.scroll_up_saving(top, bottom, n, false);
+    }
+
+    /// As `scroll_up`. With `save`, lines pushed off the top of a whole-screen scroll of the first
+    /// page go into the scroll-back (a line feed at the bottom, not an insert or delete line).
+    fn scroll_up_saving(&mut self, top: usize, bottom: usize, n: usize, save: bool) {
         let n = n.min(bottom + 1 - top);
         if n == 0 {
             return;
         }
         if self.full_width() {
+            let save = save && top == 0 && bottom + 1 == self.rows && self.cur_page == 0 && self.parked.is_none();
+            let mut gone = Vec::new();
             let lines = &mut self.page().lines;
+            if save {
+                for l in &mut lines[..n] {
+                    gone.push(std::mem::replace(l, Line::blank()));
+                }
+            }
             lines[top..=bottom].rotate_left(n);
             for l in &mut lines[bottom + 1 - n..=bottom] {
                 *l = Line::blank();
+            }
+            for l in gone {
+                self.push_history(l);
             }
         } else {
             let (l, r) = (self.lm(), self.region_right());
@@ -930,6 +958,33 @@ impl Core {
                     lines[row].cells[c] = if row + n <= bottom { lines[row + n].cells[c] } else { Cell::default() };
                 }
             }
+        }
+    }
+
+    /// Keep a line that has left the top of the screen, if scroll-back is on.
+    fn push_history(&mut self, mut line: Line) {
+        self.scrolled_total += 1;
+        if self.history_limit == 0 {
+            return;
+        }
+        let keep = line.cells.iter().rposition(|c| *c != Cell::default()).map_or(0, |i| i + 1);
+        line.cells.truncate(keep);
+        line.cells.shrink_to_fit();
+        self.history.push_back(line);
+        while self.history.len() > self.history_limit {
+            self.history.pop_front();
+        }
+    }
+
+    /// Move the lines of the main display down to its last used one into the scroll-back, so that
+    /// what was on the screen can still be read after it is cleared for a new connection.
+    fn archive_screen(&mut self) {
+        self.exit_status_line();
+        let Some(page) = self.pages.first() else { return };
+        let used = page.lines.iter().rposition(|l| l.attr != LineAttr::Single || l.cells.iter().any(|c| *c != Cell::default()));
+        let lines: Vec<Line> = used.map_or_else(Vec::new, |last| page.lines[..=last].to_vec());
+        for l in lines {
+            self.push_history(l);
         }
     }
 
@@ -1345,6 +1400,16 @@ impl Core {
             }
         }
         self.cols = cols;
+        // Fewer rows than the cursor needs: the top lines go to the scroll-back, not the bottom ones.
+        if rows < self.rows && self.row >= rows && self.parked.is_none() && self.cur_page == 0 {
+            let shift = self.row + 1 - rows;
+            let gone: Vec<Line> = self.pages[0].lines.drain(..shift).collect();
+            self.pages[0].lines.extend((0..shift).map(|_| Line::blank()));
+            for l in gone {
+                self.push_history(l);
+            }
+            self.row -= shift;
+        }
         self.set_rows(rows);
         self.reset_margins();
         self.col = self.col.min(cols - 1);
@@ -2789,13 +2854,15 @@ impl Terminal {
         self.utf8
     }
 
-    /// Start afresh for a new connection: the screen is cleared and every mode returns to its Set-Up
-    /// value (a hard reset), but the number of rows and columns is kept, as the window decides it.
+    /// Start afresh for a new connection: the screen is cleared (what was on it moves into the
+    /// scroll-back) and every mode returns to its Set-Up value (a hard reset), but the number of rows
+    /// and columns is kept, as the window decides it.
     /// Unlike a soft reset (DECSTR) this does not turn autowrap off, which hosts do not expect.
     pub fn reset_keeping_size(&mut self) {
         let (cols, rows) = (self.core.cols, self.core.rows);
         self.parser = Parser::new();
         self.utf8_pending.clear();
+        self.core.archive_screen();
         self.core.hard_reset();
         self.core.resize_window(cols, rows);
     }
@@ -2899,6 +2966,67 @@ impl Terminal {
 
     pub fn cols(&self) -> usize {
         self.core.cols
+    }
+
+    /// Lines held in the scroll-back.
+    pub fn history_len(&self) -> usize {
+        self.core.history.len()
+    }
+
+    /// The most lines of scroll-back kept; the oldest go first.
+    pub fn scrollback_limit(&self) -> usize {
+        self.core.history_limit
+    }
+
+    /// Keep at most `limit` lines of scroll-back (0 turns it off), dropping the oldest now if need be.
+    pub fn set_scrollback_limit(&mut self, limit: usize) {
+        self.core.history_limit = limit;
+        while self.core.history.len() > limit {
+            self.core.history.pop_front();
+        }
+    }
+
+    /// Forget the scroll-back.
+    pub fn clear_scrollback(&mut self) {
+        self.core.history.clear();
+    }
+
+    /// How many lines have ever scrolled off the top of the screen. A line keeps the number it had
+    /// when it was on screen: screen row `r` is line `scrolled_total() + r`, and the scroll-back
+    /// holds the lines `scrolled_total() - history_len()` up to `scrolled_total() - 1`.
+    pub fn scrolled_total(&self) -> usize {
+        self.core.scrolled_total
+    }
+
+    /// The number of the oldest line still held.
+    pub fn first_line(&self) -> usize {
+        self.core.scrolled_total - self.core.history.len()
+    }
+
+    /// The number of the last screen row.
+    pub fn last_line(&self) -> usize {
+        self.core.scrolled_total + self.core.rows.saturating_sub(1)
+    }
+
+    /// The cell at a column of line `id` (see `scrolled_total`): from the scroll-back or the screen.
+    /// A line that is no longer held, and columns past the end of a stored line, are blank.
+    pub fn cell_at_line(&self, id: usize, col: usize) -> Cell {
+        let total = self.core.scrolled_total;
+        if id >= total {
+            let row = id - total;
+            return if row < self.core.rows && col < self.core.cols { *self.cell(row, col) } else { Cell::default() };
+        }
+        id.checked_sub(self.first_line()).and_then(|i| self.core.history.get(i)).and_then(|l| l.cells.get(col).copied()).unwrap_or_default()
+    }
+
+    /// The attribute (single or double width and height) of line `id`.
+    pub fn line_attr_at_line(&self, id: usize) -> LineAttr {
+        let total = self.core.scrolled_total;
+        if id >= total {
+            let row = id - total;
+            return if row < self.core.rows { self.line_attr(row) } else { LineAttr::Single };
+        }
+        id.checked_sub(self.first_line()).and_then(|i| self.core.history.get(i)).map_or(LineAttr::Single, |l| l.attr)
     }
 
     pub fn cell(&self, row: usize, col: usize) -> &Cell {

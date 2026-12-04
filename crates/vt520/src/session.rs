@@ -57,6 +57,10 @@ pub struct Session {
     pub print_file: Option<PathBuf>,
     size: (usize, usize),
     trace: Option<std::fs::File>,
+    /// How many lines the view is scrolled back from the screen (0 shows the screen itself).
+    scroll_back: usize,
+    /// `Terminal::scrolled_total` when the view was last kept in step.
+    seen_total: usize,
 }
 
 /// Printable rendering of terminal traffic for the trace log: control characters by name.
@@ -119,7 +123,41 @@ impl Session {
             print_file: None,
             size,
             trace: None,
+            scroll_back: 0,
+            seen_total: 0,
         }
+    }
+
+    /// Lines the view is scrolled back by (0 when it shows the screen).
+    pub fn scroll_back(&self) -> usize {
+        self.scroll_back
+    }
+
+    /// Scroll the view back (positive) or forward (negative) by `lines`, within the scroll-back.
+    pub fn scroll_by(&mut self, lines: isize) {
+        let back = self.scroll_back as isize + lines;
+        self.scroll_back = back.clamp(0, self.term.history_len() as isize) as usize;
+    }
+
+    /// Scroll to an exact distance back from the screen.
+    pub fn scroll_to(&mut self, back: usize) {
+        self.scroll_back = back.min(self.term.history_len());
+    }
+
+    /// Show the screen again (the cursor's position) rather than the scroll-back.
+    pub fn scroll_to_bottom(&mut self) {
+        self.scroll_back = 0;
+    }
+
+    /// Keep a scrolled-back view on the same text while new lines arrive below it. Called every frame.
+    pub fn sync_scrollback(&mut self) {
+        let total = self.term.scrolled_total();
+        let added = total.saturating_sub(self.seen_total);
+        self.seen_total = total;
+        if self.scroll_back > 0 {
+            self.scroll_back += added;
+        }
+        self.scroll_back = self.scroll_back.min(self.term.history_len());
     }
 
     /// Log traffic to `path` (appending) from now on.
@@ -552,6 +590,32 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         panic!("never saw {text:?}; screen: {:?}", s.term.line_text(0));
+    }
+
+    #[test]
+    fn a_scrolled_back_view_stays_on_its_text_as_output_arrives() {
+        let mut s = Session::build(Target::Telnet { host: "x".into(), port: 1 }, None, Terminal::new(), Style::Vt);
+        s.term.resize_window(80, 5);
+        for i in 1..=20 {
+            s.term.feed(format!("line {i}\r\n").as_bytes());
+        }
+        s.sync_scrollback();
+        assert_eq!(s.scroll_back(), 0);
+        s.scroll_by(1000);
+        assert_eq!(s.scroll_back(), s.term.history_len(), "no further back than the oldest line");
+        s.scroll_to(4);
+        s.term.feed(b"more\r\nmore\r\n");
+        s.sync_scrollback();
+        assert_eq!(s.scroll_back(), 6, "two new lines pushed the view back by two");
+        s.scroll_by(-100);
+        assert_eq!(s.scroll_back(), 0);
+        // At the bottom, new output leaves the view there.
+        s.term.feed(b"more\r\n");
+        s.sync_scrollback();
+        assert_eq!(s.scroll_back(), 0);
+        s.scroll_to(3);
+        s.scroll_to_bottom();
+        assert_eq!(s.scroll_back(), 0);
     }
 
     fn type_text(s: &mut Session, text: &str) {

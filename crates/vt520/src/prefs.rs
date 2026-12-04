@@ -39,11 +39,13 @@ pub struct Prefs {
     /// After logging in to SSH with a password typed at a prompt, ask whether to remember it. The
     /// "Don't ask me again" box in that question turns this off for the profile.
     pub offer_to_save_password: bool,
+    /// Lines of output kept to scroll back through (0 keeps none).
+    pub scrollback_lines: usize,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { resize: ResizeMode::default(), colors: "white".into(), font_height: 20, bdf_scale: 1, trace: false, font_file: String::new(), utf8: true, close_on_disconnect: false, ssh_prompts_in_terminal: false, offer_to_save_password: true }
+        Prefs { resize: ResizeMode::default(), colors: "white".into(), font_height: 20, bdf_scale: 1, trace: false, font_file: String::new(), utf8: true, close_on_disconnect: false, ssh_prompts_in_terminal: false, offer_to_save_password: true, scrollback_lines: DEFAULT_SCROLLBACK_LINES }
     }
 }
 
@@ -66,12 +68,15 @@ impl Prefs {
     pub fn clamped(mut self) -> Prefs {
         self.font_height = self.font_height.clamp(MIN_FONT_HEIGHT, MAX_FONT_HEIGHT);
         self.bdf_scale = self.bdf_scale.clamp(1, 6);
+        self.scrollback_lines = self.scrollback_lines.min(MAX_SCROLLBACK_LINES);
         self
     }
 }
 
 pub const MIN_FONT_HEIGHT: usize = 8;
 pub const MAX_FONT_HEIGHT: usize = 64;
+pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
+pub const MAX_SCROLLBACK_LINES: usize = 100_000;
 
 #[cfg(test)]
 mod tests {
@@ -88,6 +93,11 @@ mod tests {
         assert_eq!(p.resize, ResizeMode::ChangeSize);
         assert_eq!(p.font_height, MAX_FONT_HEIGHT, "out-of-range values are clamped");
         assert_eq!(p.colors, "white");
+        assert_eq!(p.scrollback_lines, 10_000, "scroll-back defaults to 10,000 lines");
+        std::fs::write(&path, r#"{"scrollback_lines": 5000000}"#).unwrap();
+        assert_eq!(Prefs::load(&path).unwrap().scrollback_lines, MAX_SCROLLBACK_LINES);
+        std::fs::write(&path, r#"{"scrollback_lines": 0}"#).unwrap();
+        assert_eq!(Prefs::load(&path).unwrap().scrollback_lines, 0, "0 turns it off");
         let q = Prefs { colors: "amber".into(), trace: true, ..Prefs::default() };
         q.save(&path).unwrap();
         assert_eq!(Prefs::load(&path).unwrap(), q);

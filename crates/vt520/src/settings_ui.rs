@@ -2,7 +2,7 @@
 //! details. They work on whatever values they are given, so the same page edits a saved profile or
 //! the defaults that new profiles start from. Saving and applying changes is the caller's job.
 
-use crate::prefs::{Prefs, ResizeMode, MAX_FONT_HEIGHT, MIN_FONT_HEIGHT};
+use crate::prefs::{Prefs, ResizeMode, MAX_FONT_HEIGHT, MAX_SCROLLBACK_LINES, MIN_FONT_HEIGHT};
 use crate::profiles::Endpoint;
 use crate::tabs;
 use eframe::egui::{self, Vec2};
@@ -177,6 +177,16 @@ pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> boo
                 }
             });
         });
+        ui.separator();
+        ui.strong("Scroll-back");
+        ui.horizontal(|ui| {
+            ui.label("Lines kept");
+            ui.add(egui::DragValue::new(&mut prefs.scrollback_lines).range(0..=MAX_SCROLLBACK_LINES).speed(50));
+        });
+        ui.small(
+            "Use the mouse wheel or the scroll bar to look back at earlier output, or Shift+Page Up and Shift+Page Down. \
+             Typing returns to the end. Select text to copy it, as on the screen. 0 turns scroll-back off.",
+        );
         ui.separator();
         ui.strong("Font");
         ui.horizontal(|ui| {
