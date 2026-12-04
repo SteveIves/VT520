@@ -13,7 +13,7 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install system libraries (Linux)
         if: runner.os == 'Linux'
         # serialport links libudev.
@@ -31,8 +31,8 @@ jobs:
     env:
       ESCTEST_COMMIT: 0440bbff66b45bd3ae4de772c91c23670c899bd7
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12" # prepare.py needs lib2to3, which Python 3.13 removed
       - uses: dtolnay/rust-toolchain@stable
@@ -47,7 +47,7 @@ jobs:
         run: python tools/esctest/compare.py "$RUNNER_TEMP/esctest-work/esctest.out" tools/esctest/baseline.txt
       - name: Keep the output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: esctest-output
           path: |
