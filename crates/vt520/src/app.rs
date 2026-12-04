@@ -438,6 +438,13 @@ impl App {
     fn handle_input(&mut self, ctx: &egui::Context) {
         // PF1-PF4, Alt+F3..F10 and the Num Lock lock-in are for a connected terminal with the
         // keyboard only: anywhere else those keys keep their Windows meanings.
+        // Tab and the arrow keys are for the host (shell completion, say). On the terminal view egui must not
+        // keep focus on a tab button, where the next Enter would "click" it and leave for the Profiles list.
+        if self.view == View::Terminal && !self.modal_open() {
+            if let Some(id) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(id));
+            }
+        }
         let terminal_has_keys = ctx.input(|i| i.focused)
             && self.view == View::Terminal
             && !self.modal_open()
