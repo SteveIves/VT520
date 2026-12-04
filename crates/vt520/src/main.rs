@@ -12,6 +12,7 @@ mod layout;
 mod prefs;
 mod profiles;
 mod render;
+mod scrollbar;
 mod secrets;
 mod selection;
 mod session;

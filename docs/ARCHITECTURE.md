@@ -28,6 +28,20 @@ with a message; the same for every shell, so no per-shell options are needed. A 
 (`serial_line`), not separate profile fields; mark and space parity and a separate receive speed have no
 equivalent in the serial driver and are not used.
 
+Scroll-back. `vt520-core` keeps the lines a line feed pushes off the top of a whole-screen scroll (first
+page, no status line; not insert/delete line, and not a scrolling region that starts below row 1) in
+`Core::history`, trailing blank cells trimmed, at most `scrollback_limit` of them (Preference
+`scrollback_lines`, default 10,000, capped at 100,000, set on each tab's terminal when it opens and when the
+profile is edited). A line is named by a stable line number: `Terminal::scrolled_total()` counts every line
+that has ever scrolled off, screen row `r` is line `scrolled_total() + r`, and the number does not change as
+the line scrolls into the history, so `selection.rs` selections (line, column) stay on their text while the
+view moves or output arrives. `Terminal::cell_at_line` reads either part. The view's distance from the screen
+is `Session::scroll_back`, kept on its text as output arrives (`sync_scrollback`, every frame) and reset by
+any key or paste; `render::paint_screen` takes it as `view_offset` and hides the cursor when it is not 0. The
+wheel, the bar (`scrollbar.rs` has the geometry) and Shift+Page Up/Down are in `app.rs`. Shrinking the window
+moves the top lines into the history if the cursor would fall off, and `reset_keeping_size` (a new
+connection) first moves the screen's contents there.
+
 `state.rs` keeps `state.json`: the window geometry (tracked every frame, written in `on_exit`; the position is
 dropped if it would be off every monitor, checked on Windows only) and the last profile connected, written as
 soon as it is used. The profiles list starts with that profile selected.

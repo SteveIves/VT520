@@ -11,6 +11,7 @@ use crate::prefs::{Prefs, ResizeMode};
 use crate::profiles::{Endpoint, Kind, Library};
 use crate::secrets;
 use crate::render::{self, Atlas, Colors, PaintOptions};
+use crate::scrollbar;
 use crate::selection::{self, Selection};
 use crate::session::Session;
 use crate::single_instance::{self, Request};
@@ -20,7 +21,7 @@ use crate::tabs;
 use crate::winkeys;
 use crate::transport::{Connection, Target};
 use profile_pages::{EditTarget, Page, PageState, PasswordOffer, Picker, Section};
-use eframe::egui::{self, Pos2, Sense, Vec2};
+use eframe::egui::{self, Pos2, Rect, Sense, Vec2};
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -88,6 +89,8 @@ pub struct App {
     tried_glyphs: HashSet<char>,
     atlas_dirty: bool,
     selection: Option<(usize, Selection)>,
+    /// Mouse-wheel movement not yet enough for a whole line of scroll-back, in points.
+    wheel: f32,
     confirm: Option<Confirm>,
     /// The user agreed to quit, so the next close request goes through.
     quit_confirmed: bool,
@@ -222,6 +225,7 @@ impl App {
             tried_glyphs: HashSet::new(),
             atlas_dirty: false,
             selection: None,
+            wheel: 0.0,
             confirm: None,
             quit_confirmed: false,
             atlas,
@@ -379,6 +383,7 @@ impl App {
         s.prefs = self.lib.profile(profile).map_or_else(|| self.lib.default_prefs.clone(), |p| p.prefs.clone());
         s.name = self.lib.profile(profile).map(|p| p.name.clone()).unwrap_or_default();
         s.term.set_utf8(s.prefs.utf8);
+        s.term.set_scrollback_limit(s.prefs.scrollback_lines);
         let dir = config_dir();
         let _ = std::fs::create_dir_all(&dir);
         s.print_file = Some(dir.join("print.txt"));
@@ -468,8 +473,16 @@ impl App {
                 egui::Event::Key { key: egui::Key::PageDown, pressed: true, modifiers, .. } if modifiers.ctrl => {
                     self.local_function(LocalFunction::SessionForward)
                 }
+                // Shift+Page Up and Shift+Page Down page through the scroll-back; they are not for the host.
+                egui::Event::Key { key: egui::Key::PageUp, pressed: true, modifiers, .. } if modifiers.shift && !modifiers.ctrl => {
+                    self.scroll_page(1)
+                }
+                egui::Event::Key { key: egui::Key::PageDown, pressed: true, modifiers, .. } if modifiers.shift && !modifiers.ctrl => {
+                    self.scroll_page(-1)
+                }
                 egui::Event::Paste(text) => {
                     if let Some(s) = self.sessions.get_mut(self.active) {
+                        s.scroll_to_bottom();
                         s.paste(text);
                     }
                 }
@@ -480,11 +493,21 @@ impl App {
         if let Some(s) = self.sessions.get_mut(self.active) {
             for ev in hooked.into_iter().chain(input::frame_events(&rest)) {
                 self.selection = None;
+                // A key typed while scrolled back goes to the host and returns the view to the screen.
+                s.scroll_to_bottom();
                 locals.extend(s.key(&ev));
             }
         }
         for f in locals {
             self.local_function(f);
+        }
+    }
+
+    /// Scroll the active tab's view by a page (positive is back), leaving a line of overlap.
+    fn scroll_page(&mut self, pages: isize) {
+        if let Some(s) = self.sessions.get_mut(self.active) {
+            let page = s.term.rows().saturating_sub(1).max(1) as isize;
+            s.scroll_by(pages * page);
         }
     }
 
@@ -736,38 +759,87 @@ impl App {
         mag
     }
 
+    /// The mouse's ways of moving through the scroll-back: the wheel over the screen or the bar,
+    /// a click or drag on the bar, and dragging a selection past the top or bottom of the screen.
+    /// `line` is the height of a screen line in points.
+    fn scroll_with_mouse(&mut self, ctx: &egui::Context, screen: &egui::Response, bar_response: &egui::Response, area: Rect, bar: Rect, line: f32) {
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        // The wheel. A notch is a few lines; a touch pad's smaller movements add up to whole lines.
+        if screen.hovered() || bar_response.hovered() {
+            let (dy, zoom) = ctx.input(|i| (i.smooth_scroll_delta.y, i.modifiers.ctrl));
+            if dy != 0.0 && !zoom {
+                self.wheel = (self.wheel + dy).clamp(-3.0 * line, 3.0 * line + dy.abs());
+            }
+        }
+        let lines = (self.wheel / line).trunc();
+        if lines != 0.0 {
+            self.wheel -= lines * line;
+            s.scroll_by(lines as isize);
+        }
+        // The bar: the thumb goes to the pointer, for a click on the track as for a drag.
+        let history = s.term.history_len();
+        if bar_response.is_pointer_button_down_on() && history > 0 {
+            if let Some(p) = ctx.pointer_interact_pos() {
+                s.scroll_to(scrollbar::offset_for(p.y - bar.min.y, bar.height(), s.term.rows(), history));
+            }
+        }
+        // Dragging a selection above or below the screen scrolls it, faster the further out.
+        if screen.dragged_by(egui::PointerButton::Primary) {
+            if let Some(p) = ctx.pointer_interact_pos() {
+                let beyond = if p.y < area.min.y { area.min.y - p.y } else if p.y > area.max.y { area.max.y - p.y } else { 0.0 };
+                if beyond != 0.0 {
+                    let speed = 1.0 + (beyond.abs() / line / 2.0).min(8.0);
+                    s.scroll_by((speed * beyond.signum()) as isize);
+                    ctx.request_repaint();
+                }
+            }
+        }
+    }
+
     fn central(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let avail = ui.available_size();
-        self.chrome = ctx.content_rect().size() - avail;
+        let full = ui.available_size();
+        // The window adds the scroll bar's strip to everything else around the screen.
+        self.chrome = ctx.content_rect().size() - full + Vec2::new(scrollbar::WIDTH, 0.0);
         if self.sessions.is_empty() {
             // Whatever tab comes next starts at the terminal's own size and must be fitted to the window.
             self.last_sessions = 0;
             self.last_cell = (0, 0);
             return;
         }
+        let avail = Vec2::new((full.x - scrollbar::WIDTH).max(1.0), full.y);
         let mag = self.fit(&ctx, avail);
         let ppp = ctx.pixels_per_point();
+        let scale = mag as f32 / ppp;
+        let (whole, _) = ui.allocate_exact_size(full, Sense::hover());
+        let area = Rect::from_min_size(whole.min, avail);
+        let bar = Rect::from_min_max(Pos2::new(area.max.x, whole.min.y), whole.max);
+        let response = ui.interact(area, ui.make_persistent_id("terminal-screen"), Sense::click_and_drag());
+        let bar_response = ui.interact(bar, ui.make_persistent_id("terminal-scroll-bar"), Sense::click_and_drag());
+        self.scroll_with_mouse(&ctx, &response, &bar_response, area, bar, self.atlas.cell_h as f32 * scale);
+
         let s = &self.sessions[self.active];
         let colors = Colors::by_name(&s.prefs.colors, !ui.visuals().dark_mode);
-        let scale = mag as f32 / ppp;
         let size = render::grid_size(&self.atlas, s.term.cols(), s.term.rows(), scale);
-        let (area, response) = ui.allocate_exact_size(avail, Sense::click_and_drag());
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, colors.background);
         // Centre the grid, on a whole physical pixel so glyphs stay sharp.
         let off = ((area.size() - size) / 2.0).max(Vec2::ZERO);
         let snap = |v: f32| (v * ppp).round() / ppp;
         let origin = Pos2::new(snap(area.min.x + off.x), snap(area.min.y + off.y));
+        // The line number at the top of the view: the screen's first line, less what is scrolled back.
+        let view_offset = s.scroll_back().min(s.term.history_len());
+        let view_top = s.term.scrolled_total() - view_offset;
 
         // Mouse: drag selects and copies, double-click selects and copies a word, click clears, right-click pastes.
         let (cw, ch) = (self.atlas.cell_w as f32 * scale, self.atlas.cell_h as f32 * scale);
         let (cols, rows) = (s.term.cols(), s.term.rows());
+        // A cell is named by its line number (see `selection`), not its row on the screen.
         let cell_at = |pos: Pos2| -> (usize, usize) {
             let row = (((pos.y - origin.y) / ch).floor().max(0.0) as usize).min(rows - 1);
-            let wide = if s.term.line_attr(row).is_double() { 2.0 } else { 1.0 };
+            let wide = if s.term.line_attr_at_line(view_top + row).is_double() { 2.0 } else { 1.0 };
             let col = (((pos.x - origin.x) / (cw * wide)).floor().max(0.0) as usize).min(cols - 1);
-            (row, col)
+            (view_top + row, col)
         };
         if self.selection.is_some_and(|(i, _)| i != self.active) {
             self.selection = None;
@@ -813,8 +885,10 @@ impl App {
             blink_on: (t * 2.0) as u64 % 2 == 0,
             cursor: true,
             selection: self.selection.map(|(_, s)| s),
+            view_offset,
         };
         let missing = render::paint_screen(&painter, origin, &self.atlas, &s.term, &opt);
+        paint_scroll_bar(&ui.painter_at(bar), ui.visuals(), bar, &bar_response, s.term.rows(), s.term.history_len(), view_offset);
         // Characters the font has not been asked for yet (a prompt's glyphs, say) are added.
         let fresh: Vec<char> = missing.into_iter().filter(|c| self.tried_glyphs.insert(*c)).collect();
         if !fresh.is_empty() && self.wanted.len() < 30_000 {
@@ -822,6 +896,24 @@ impl App {
             self.atlas_dirty = true;
         }
     }
+}
+
+/// Draw the scroll bar: a track, and once there is scroll-back a thumb showing where the view is.
+fn paint_scroll_bar(painter: &egui::Painter, visuals: &egui::Visuals, bar: Rect, response: &egui::Response, rows: usize, history: usize, offset: usize) {
+    painter.rect_filled(bar, 0.0, visuals.extreme_bg_color);
+    if history == 0 {
+        return;
+    }
+    let (top, height) = scrollbar::thumb(bar.height(), rows, history, offset);
+    let thumb = Rect::from_min_size(Pos2::new(bar.min.x + 3.0, bar.min.y + top), Vec2::new(bar.width() - 6.0, height));
+    let fill = if response.is_pointer_button_down_on() {
+        visuals.widgets.active.bg_fill
+    } else if response.hovered() {
+        visuals.widgets.hovered.bg_fill
+    } else {
+        visuals.widgets.inactive.bg_fill
+    };
+    painter.rect_filled(thumb, 3.0, fill);
 }
 
 fn theme_of(light: bool) -> egui::ThemePreference {
@@ -1018,6 +1110,7 @@ impl eframe::App for App {
         self.poll_pending();
         for s in &mut self.sessions {
             s.pump();
+            s.sync_scrollback();
         }
         self.collect_password_offers();
         // Enter in an ended SSH tab: reconnect, asking for passwords again if the host wants them.

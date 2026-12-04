@@ -130,6 +130,8 @@ pub struct PaintOptions {
     pub blink_on: bool,
     pub cursor: bool,
     pub selection: Option<crate::selection::Selection>,
+    /// How many lines the view is scrolled back from the screen; 0 draws the screen itself.
+    pub view_offset: usize,
 }
 
 /// Size in points of the screen grid for the given terminal size.
@@ -153,8 +155,12 @@ pub fn paint_screen(painter: &egui::Painter, origin: Pos2, atlas: &Atlas, term: 
         opt.colors.background,
     );
     let mut fills: Vec<(Rect, Color32)> = Vec::new();
+    // The line number at the top of the view; the scroll-back is above the screen's first line.
+    let top = term.scrolled_total() - opt.view_offset.min(term.history_len());
+    let at_screen = top == term.scrolled_total();
     for row in 0..rows {
-        let la = term.line_attr(row);
+        let line = top + row;
+        let la = term.line_attr_at_line(line);
         let wide = if la.is_double() { 2.0 } else { 1.0 };
         let part = match la {
             LineAttr::DoubleTop => Part::Top,
@@ -163,14 +169,14 @@ pub fn paint_screen(painter: &egui::Painter, origin: Pos2, atlas: &Atlas, term: 
         };
         let visible_cols = if la.is_double() { cols / 2 } else { cols };
         for col in 0..visible_cols {
-            let cell = term.cell(row, col);
+            let cell = &term.cell_at_line(line, col);
             let rect = Rect::from_min_size(
                 Pos2::new(origin.x + col as f32 * cw * wide, origin.y + row as f32 * ch),
                 Vec2::new(cw * wide, ch),
             );
-            let is_cursor = opt.cursor && opt.blink_on && term.cursor_visible() && row == crow && col == ccol;
+            let is_cursor = at_screen && opt.cursor && opt.blink_on && term.cursor_visible() && row == crow && col == ccol;
             // DECSCNM, the cell's own reverse attribute and the cursor each invert the cell.
-            let selected = opt.selection.is_some_and(|s| s.contains(row, col));
+            let selected = opt.selection.is_some_and(|s| s.contains(line, col));
             let reverse = cell.attr.has(Attr::REVERSE) ^ screen_rev ^ is_cursor ^ selected;
             let lit = if cell.attr.has(Attr::BOLD) { opt.colors.bold } else { opt.colors.normal };
             let (fg, bg) = if reverse { (opt.colors.background, lit) } else { (lit, opt.colors.background) };

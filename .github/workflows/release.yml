@@ -5,7 +5,9 @@ name: Release
 # Cargo.toml and this run's number as the build number, and the release tag (v0.9.57) is made by the
 # last job, only when everything has been built and tested. With dry_run ticked (or run from a branch
 # other than master) the packages are built and tested and attached to the run, and nothing is published.
-# The platforms input chooses what is built: all (the default), windows, linux or macos.
+# The platforms input chooses what is built: all (the default) or windows. Linux and macOS are switched
+# off for now (the Windows packages are the only ones); their jobs below are commented out (see
+# docs/RELEASING.md).
 # See docs/RELEASING.md.
 
 on:
@@ -21,8 +23,6 @@ on:
         options:
           - all
           - windows
-          - linux
-          - macos
         default: all
 
 permissions:
@@ -42,8 +42,6 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
       windows: ${{ steps.v.outputs.windows }}
-      linux: ${{ steps.v.outputs.linux }}
-      macos: ${{ steps.v.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
       - name: Work out the version
@@ -72,13 +70,13 @@ jobs:
           fi
           # Which platforms to build. Nothing chosen (a run that did not say) means all of them.
           case "${PLATFORMS:-all}" in
-            all | windows | linux | macos) ;;
+            all | windows) ;;
             *)
-              echo "::error::unknown platform '$PLATFORMS': use all, windows, linux or macos"
+              echo "::error::unknown platform '$PLATFORMS': use all or windows"
               exit 1
               ;;
           esac
-          for p in windows linux macos; do
+          for p in windows; do
             if [ "${PLATFORMS:-all}" = all ] || [ "${PLATFORMS:-all}" = "$p" ]; then
               echo "$p=true" >> "$GITHUB_OUTPUT"
             else
@@ -152,150 +150,156 @@ jobs:
           path: dist/*.msi
           if-no-files-found: error
 
-  linux-build:
-    # Only the program is built here, inside Rocky Linux 9: it has the oldest glibc (2.34) of the
-    # distributions the packages support, and a program needs the glibc it was built with. Ubuntu 22.04
-    # (2.35) and anything newer run it too. The packages are made in the next job, because cargo-deb needs
-    # dpkg-shlibdeps (Debian tools) and the install tests need Docker, which a container job does not have.
-    needs: check
-    if: needs.check.outputs.linux == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x86_64, runner: ubuntu-22.04 }
-          - { arch: aarch64, runner: ubuntu-22.04-arm }
-    runs-on: ${{ matrix.runner }}
-    container:
-      image: rockylinux:9
-      env:
-        # The image does not set PATH, so the runner thinks it is empty and replaces it with just the
-        # directory a step adds (~/.cargo/bin), after which bash cannot be found.
-        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - name: Install system libraries
-        # git for checkout and the cache; systemd-devel has libudev, which serialport links.
-        run: dnf install -y git gcc tar gzip zstd pkgconf-pkg-config systemd-devel
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo build -p vt520 --release --locked
-      - name: Check the version
-        run: test "$(./target/release/vt520 --version)" = "VT520 $VERSION"
-      - name: Show the glibc the program needs
-        run: objdump -T target/release/vt520 | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1
-      - uses: actions/upload-artifact@v7
-        with:
-          name: binary-linux-${{ matrix.arch }}
-          path: target/release/vt520
-          if-no-files-found: error
+  # Linux is switched off for now, to concentrate on Windows. To bring it back: uncomment these two jobs,
+  # add `linux` to the platforms options and to the `check` job (its outputs, the accepted values and the
+  # loop), add `linux` to the `publish` job's needs and condition, and restore the Linux line in ci.yml's
+  # plan job.
+  #
+  # linux-build:
+  #   # Only the program is built here, inside Rocky Linux 9: it has the oldest glibc (2.34) of the
+  #   # distributions the packages support, and a program needs the glibc it was built with. Ubuntu 22.04
+  #   # (2.35) and anything newer run it too. The packages are made in the next job, because cargo-deb needs
+  #   # dpkg-shlibdeps (Debian tools) and the install tests need Docker, which a container job does not have.
+  #   needs: check
+  #   if: needs.check.outputs.linux == 'true'
+  #   strategy:
+  #     fail-fast: false
+  #     matrix:
+  #       include:
+  #         - { arch: x86_64, runner: ubuntu-22.04 }
+  #         - { arch: aarch64, runner: ubuntu-22.04-arm }
+  #   runs-on: ${{ matrix.runner }}
+  #   container:
+  #     image: rockylinux:9
+  #     env:
+  #       # The image does not set PATH, so the runner thinks it is empty and replaces it with just the
+  #       # directory a step adds (~/.cargo/bin), after which bash cannot be found.
+  #       PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  #   env:
+  #     VERSION: ${{ needs.check.outputs.version }}
+  #   steps:
+  #     - name: Install system libraries
+  #       # git for checkout and the cache; systemd-devel has libudev, which serialport links.
+  #       run: dnf install -y git gcc tar gzip zstd pkgconf-pkg-config systemd-devel
+  #     - uses: actions/checkout@v7
+  #     - uses: dtolnay/rust-toolchain@stable
+  #     - uses: Swatinem/rust-cache@v2
+  #     - name: Build
+  #       run: cargo build -p vt520 --release --locked
+  #     - name: Check the version
+  #       run: test "$(./target/release/vt520 --version)" = "VT520 $VERSION"
+  #     - name: Show the glibc the program needs
+  #       run: objdump -T target/release/vt520 | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1
+  #     - uses: actions/upload-artifact@v7
+  #       with:
+  #         name: binary-linux-${{ matrix.arch }}
+  #         path: target/release/vt520
+  #         if-no-files-found: error
+  #
+  # linux:
+  #   needs: [check, linux-build]
+  #   if: needs.check.outputs.linux == 'true'
+  #   strategy:
+  #     fail-fast: false
+  #     matrix:
+  #       include:
+  #         # deb_arch is the name Debian gives the architecture.
+  #         - { arch: x86_64, deb_arch: amd64, runner: ubuntu-22.04 }
+  #         - { arch: aarch64, deb_arch: arm64, runner: ubuntu-22.04-arm }
+  #   runs-on: ${{ matrix.runner }}
+  #   env:
+  #     VERSION: ${{ needs.check.outputs.version }}
+  #   steps:
+  #     - uses: actions/checkout@v7
+  #     - name: Install system libraries
+  #       # cargo-deb runs dpkg-shlibdeps on the program, which needs the libraries it links (libudev).
+  #       run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
+  #     - uses: dtolnay/rust-toolchain@stable
+  #     - uses: Swatinem/rust-cache@v2
+  #     - name: Install the packaging tools
+  #       run: cargo install --locked cargo-deb --version =3.8.0 && cargo install --locked cargo-generate-rpm --version =0.21.1
+  #     - uses: actions/download-artifact@v8
+  #       with:
+  #         name: binary-linux-${{ matrix.arch }}
+  #         path: target/release
+  #     - name: Check the program
+  #       run: |
+  #         chmod +x target/release/vt520
+  #         test "$(./target/release/vt520 --version)" = "VT520 $VERSION"
+  #     - name: Build the DEB and the RPM
+  #       run: |
+  #         mkdir dist
+  #         cargo deb -p vt520 --no-build --deb-version "$VERSION" --output dist/
+  #         # gzip, not the default zstd, so that older RPM-based distributions can read it.
+  #         cargo generate-rpm -p crates/vt520 --arch ${{ matrix.arch }} --payload-compress gzip --set-metadata "version = \"$VERSION\"" -o dist/
+  #         # Say Linux in the file names, as the Windows and macOS packages say theirs.
+  #         mv "dist/vt520_${VERSION}_${{ matrix.deb_arch }}.deb" "dist/vt520-$VERSION-linux-${{ matrix.deb_arch }}.deb"
+  #         mv "dist/vt520-$VERSION-1.${{ matrix.arch }}.rpm" "dist/vt520-$VERSION-linux-${{ matrix.arch }}.rpm"
+  #         ls -l dist
+  #         dpkg-deb --info dist/*.deb
+  #         dpkg-deb --contents dist/*.deb
+  #     - name: Install the DEB in a clean Ubuntu and run it
+  #       run: |
+  #         docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:22.04 sh -c 'apt-get update -qq && apt-get install -y -qq /dist/*.deb && vt520 --version && test -f /usr/share/applications/vt520.desktop'
+  #     - name: Install the RPM in a clean Rocky Linux and run it
+  #       run: |
+  #         docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:9 sh -c 'dnf install -y -q /dist/*.rpm && vt520 --version && test -f /usr/share/applications/vt520.desktop'
+  #     - uses: actions/upload-artifact@v7
+  #       with:
+  #         name: package-linux-${{ matrix.arch }}
+  #         path: |
+  #           dist/*.deb
+  #           dist/*.rpm
+  #         if-no-files-found: error
 
-  linux:
-    needs: [check, linux-build]
-    if: needs.check.outputs.linux == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # deb_arch is the name Debian gives the architecture.
-          - { arch: x86_64, deb_arch: amd64, runner: ubuntu-22.04 }
-          - { arch: aarch64, deb_arch: arm64, runner: ubuntu-22.04-arm }
-    runs-on: ${{ matrix.runner }}
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install system libraries
-        # cargo-deb runs dpkg-shlibdeps on the program, which needs the libraries it links (libudev).
-        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Install the packaging tools
-        run: cargo install --locked cargo-deb --version =3.8.0 && cargo install --locked cargo-generate-rpm --version =0.21.1
-      - uses: actions/download-artifact@v8
-        with:
-          name: binary-linux-${{ matrix.arch }}
-          path: target/release
-      - name: Check the program
-        run: |
-          chmod +x target/release/vt520
-          test "$(./target/release/vt520 --version)" = "VT520 $VERSION"
-      - name: Build the DEB and the RPM
-        run: |
-          mkdir dist
-          cargo deb -p vt520 --no-build --deb-version "$VERSION" --output dist/
-          # gzip, not the default zstd, so that older RPM-based distributions can read it.
-          cargo generate-rpm -p crates/vt520 --arch ${{ matrix.arch }} --payload-compress gzip --set-metadata "version = \"$VERSION\"" -o dist/
-          # Say Linux in the file names, as the Windows and macOS packages say theirs.
-          mv "dist/vt520_${VERSION}_${{ matrix.deb_arch }}.deb" "dist/vt520-$VERSION-linux-${{ matrix.deb_arch }}.deb"
-          mv "dist/vt520-$VERSION-1.${{ matrix.arch }}.rpm" "dist/vt520-$VERSION-linux-${{ matrix.arch }}.rpm"
-          ls -l dist
-          dpkg-deb --info dist/*.deb
-          dpkg-deb --contents dist/*.deb
-      - name: Install the DEB in a clean Ubuntu and run it
-        run: |
-          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:22.04 sh -c 'apt-get update -qq && apt-get install -y -qq /dist/*.deb && vt520 --version && test -f /usr/share/applications/vt520.desktop'
-      - name: Install the RPM in a clean Rocky Linux and run it
-        run: |
-          docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:9 sh -c 'dnf install -y -q /dist/*.rpm && vt520 --version && test -f /usr/share/applications/vt520.desktop'
-      - uses: actions/upload-artifact@v7
-        with:
-          name: package-linux-${{ matrix.arch }}
-          path: |
-            dist/*.deb
-            dist/*.rpm
-          if-no-files-found: error
-
-  macos:
-    # Best effort: never run on real Apple hardware by the maintainer. This only shows that it builds
-    # and starts.
-    needs: check
-    if: needs.check.outputs.macos == 'true'
-    runs-on: macos-latest
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Build for Apple silicon and Intel
-        run: |
-          cargo build -p vt520 --release --locked --target aarch64-apple-darwin
-          cargo build -p vt520 --release --locked --target x86_64-apple-darwin
-          lipo -create -output target/vt520-universal target/aarch64-apple-darwin/release/vt520 target/x86_64-apple-darwin/release/vt520
-          lipo -info target/vt520-universal
-      - name: Make the disk image
-        run: |
-          mkdir dist
-          sh packaging/macos/make-dmg.sh "$VERSION" target/vt520-universal "dist/VT520-$VERSION-macos-universal.dmg"
-      - name: Open the disk image and run the program in it
-        run: |
-          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "dist/VT520-$VERSION-macos-universal.dmg"
-          out=$("$RUNNER_TEMP/dmg/VT520.app/Contents/MacOS/vt520" --version)
-          echo "$out"
-          hdiutil detach "$RUNNER_TEMP/dmg"
-          test "$out" = "VT520 $VERSION"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: package-macos
-          path: dist/*.dmg
-          if-no-files-found: error
+  # macOS is switched off until there is a Mac to test the program on. To bring it back: uncomment this
+  # job and do the same as for Linux above, with `macos` for `linux`.
+  #
+  # macos:
+  #   # Best effort: never run on real Apple hardware by the maintainer. This only shows that it builds
+  #   # and starts.
+  #   needs: check
+  #   if: needs.check.outputs.macos == 'true'
+  #   runs-on: macos-latest
+  #   env:
+  #     VERSION: ${{ needs.check.outputs.version }}
+  #     MACOSX_DEPLOYMENT_TARGET: "11.0"
+  #   steps:
+  #     - uses: actions/checkout@v7
+  #     - uses: dtolnay/rust-toolchain@stable
+  #       with:
+  #         targets: aarch64-apple-darwin,x86_64-apple-darwin
+  #     - uses: Swatinem/rust-cache@v2
+  #     - name: Build for Apple silicon and Intel
+  #       run: |
+  #         cargo build -p vt520 --release --locked --target aarch64-apple-darwin
+  #         cargo build -p vt520 --release --locked --target x86_64-apple-darwin
+  #         lipo -create -output target/vt520-universal target/aarch64-apple-darwin/release/vt520 target/x86_64-apple-darwin/release/vt520
+  #         lipo -info target/vt520-universal
+  #     - name: Make the disk image
+  #       run: |
+  #         mkdir dist
+  #         sh packaging/macos/make-dmg.sh "$VERSION" target/vt520-universal "dist/VT520-$VERSION-macos-universal.dmg"
+  #     - name: Open the disk image and run the program in it
+  #       run: |
+  #         hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "dist/VT520-$VERSION-macos-universal.dmg"
+  #         out=$("$RUNNER_TEMP/dmg/VT520.app/Contents/MacOS/vt520" --version)
+  #         echo "$out"
+  #         hdiutil detach "$RUNNER_TEMP/dmg"
+  #         test "$out" = "VT520 $VERSION"
+  #     - uses: actions/upload-artifact@v7
+  #       with:
+  #         name: package-macos
+  #         path: dist/*.dmg
+  #         if-no-files-found: error
 
   publish:
-    needs: [check, tests, windows, linux, macos]
+    needs: [check, tests, windows]
     # A job for a platform that was not chosen is skipped, which is fine; one that was chosen must have
     # succeeded. (always() is needed because a skipped job would otherwise skip this one too.)
     if: >-
       ${{ always() && needs.check.outputs.publish == 'true' && needs.tests.result == 'success'
-      && (needs.check.outputs.windows != 'true' || needs.windows.result == 'success')
-      && (needs.check.outputs.linux != 'true' || needs.linux.result == 'success')
-      && (needs.check.outputs.macos != 'true' || needs.macos.result == 'success') }}
+      && (needs.check.outputs.windows != 'true' || needs.windows.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -174,6 +174,7 @@ impl App {
             let Some(prefs) = self.lib.profile(id).map(|p| p.prefs.clone()) else { return };
             for s in self.sessions.iter_mut().filter(|s| s.profile == id) {
                 s.term.set_utf8(prefs.utf8);
+                s.term.set_scrollback_limit(prefs.scrollback_lines);
                 s.prefs = prefs.clone();
             }
         }

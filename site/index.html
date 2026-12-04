@@ -94,8 +94,6 @@
     <li><a href="#install">Install</a>
       <ol>
         <li><a href="#install-windows">Windows</a></li>
-        <li><a href="#install-linux">Linux</a></li>
-        <li><a href="#install-macos">macOS</a></li>
         <li><a href="#unsigned">Warnings about unsigned packages</a></li>
         <li><a href="#uninstall">Updating and uninstalling</a></li>
       </ol>
@@ -188,11 +186,6 @@
   <tbody>
     <tr><td>Windows 10/11, 64-bit Intel or AMD</td><td><code>vt520-&lt;version&gt;-windows-x64.msi</code></td></tr>
     <tr><td>Windows 11 on ARM</td><td><code>vt520-&lt;version&gt;-windows-arm64.msi</code></td></tr>
-    <tr><td>Debian, Ubuntu and relatives, Intel or AMD</td><td><code>vt520-&lt;version&gt;-linux-amd64.deb</code></td></tr>
-    <tr><td>Debian, Ubuntu and relatives, ARM</td><td><code>vt520-&lt;version&gt;-linux-arm64.deb</code></td></tr>
-    <tr><td>Fedora, RHEL, Rocky, openSUSE, Intel or AMD</td><td><code>vt520-&lt;version&gt;-linux-x86_64.rpm</code></td></tr>
-    <tr><td>Fedora, RHEL, Rocky, openSUSE, ARM</td><td><code>vt520-&lt;version&gt;-linux-aarch64.rpm</code></td></tr>
-    <tr><td>macOS, Apple silicon or Intel</td><td><code>VT520-&lt;version&gt;-macos-universal.dmg</code></td></tr>
   </tbody>
 </table>
 
@@ -201,18 +194,12 @@
   <code>SHA256SUMS</code> file. To check a download, compare its checksum with the line for that file:
 </p>
 <pre><code># Windows (PowerShell)
-Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256
-
-# Linux
-sha256sum vt520-&lt;version&gt;-linux-amd64.deb
-
-# macOS
-shasum -a 256 VT520-&lt;version&gt;-macos-universal.dmg</code></pre>
+Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></pre>
 
 <div class="note">
-  <strong>macOS is best-effort.</strong> The macOS package is built and started on a build server but has not been
-  tried on a real Mac, so expect rough edges and please <a href="https://github.com/SteveIves/VT520/issues">report them</a>.
-  Windows and Linux are the main targets.
+  <strong>Only Windows is supported for now.</strong> Linux and macOS are not currently supported, and there are no
+  packages for them, but support for both is planned for the future. They are switched off until they can be built
+  and tested properly (the program has only ever been tried on build servers, never on a real Mac).
 </div>
 
 
@@ -239,42 +226,11 @@ shasum -a 256 VT520-&lt;version&gt;-macos-universal.dmg</code></pre>
   administrator prompt.
 </p>
 
-<h3 id="install-linux">Linux</h3>
-<p>Install the file you downloaded with your package manager:</p>
-<pre><code># Debian, Ubuntu
-sudo apt install ./vt520-&lt;version&gt;-linux-amd64.deb
-
-# Fedora, RHEL, Rocky, openSUSE
-sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
-<p>
-  The program is installed as <code>/usr/bin/vt520</code> with a desktop entry, so it also appears in your
-  applications menu. Started from a shell it runs on its own and the prompt comes straight back; add
-  <code>--foreground</code> to keep it attached to the shell (useful for seeing its messages).
-  The RPM is built so that it installs on Red Hat Enterprise Linux 9 and later, and the DEB on Ubuntu 22.04 and later.
-</p>
-<p>
-  The packages are not in an apt or yum repository, and are not GPG-signed, so your package manager may mention
-  that the package does not come from a repository. Install the downloaded file as shown above.
-</p>
-
-<h3 id="install-macos">macOS</h3>
-<ol>
-  <li>Open the <code>.dmg</code> and drag <strong>VT520</strong> to <strong>Applications</strong>.</li>
-  <li>Try to open it once. macOS will say it <em>cannot be opened because the developer cannot be verified</em> (or
-    that it is <em>damaged</em>).</li>
-  <li>Open <strong>System Settings</strong>, then <strong>Privacy &amp; Security</strong>, and choose <strong>Open
-    Anyway</strong> next to the message about VT520. On older versions of macOS, right-click the app and choose
-    <strong>Open</strong>.</li>
-</ol>
-<p>Or, in Terminal: <code>xattr -dr com.apple.quarantine /Applications/VT520.app</code></p>
-
 <h3 id="unsigned">Warnings about unsigned packages</h3>
 <table>
   <thead><tr><th>System</th><th>What you will see</th><th>What to do</th></tr></thead>
   <tbody>
     <tr><td>Windows</td><td>SmartScreen: <em>Windows protected your PC</em>. The installer's administrator prompt names the publisher as <em>Unknown</em>.</td><td>Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</td></tr>
-    <tr><td>macOS</td><td><em>"VT520" cannot be opened because the developer cannot be verified</em>, or is <em>damaged</em>.</td><td>Use <strong>Open Anyway</strong> in Privacy &amp; Security, or the <code>xattr</code> command above.</td></tr>
-    <tr><td>Linux</td><td>The package manager notes that the package is not from a repository.</td><td>Nothing; install the downloaded file as shown above.</td></tr>
   </tbody>
 </table>
 
@@ -283,8 +239,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
   <li><strong>Update</strong> by installing a newer package over the old one. On Windows the newer MSI replaces the
     older version.</li>
   <li><strong>Uninstall</strong> in the usual way for your system: <em>Installed apps</em> (or <em>Apps &amp;
-    features</em>) in Windows settings, <code>sudo apt remove vt520</code> or <code>sudo dnf remove vt520</code>
-    on Linux, or drag VT520 from Applications to the Bin on macOS.</li>
+    features</em>) in Windows settings.</li>
   <li>Your profiles and settings are <strong>left behind</strong> when you uninstall, so a later install finds them
     again. They are in <a href="#files">the folder described below</a>; delete it to remove them too.</li>
 </ul>
@@ -626,6 +581,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
   <tbody>
     <tr><td>When the window is resized</td><td><strong>Change the number of rows and columns</strong> (the default) keeps the font size and gives the terminal more or fewer rows and columns, as PuTTY does; the host is told the new size. <strong>Scale the font to fill the window</strong> keeps the screen at its size and grows or shrinks the font instead. In the first case you can also choose the font height (or, if you have put a BDF font in place, its magnification, from 1 to 6). These sizes are for a display at 100% scaling and are multiplied by the Windows display scaling, so a height of 16 is 32 pixels tall on a display set to 200%.</td></tr>
     <tr><td>Screen colour</td><td><strong>white</strong>, <strong>green</strong> or <strong>amber</strong>.</td></tr>
+    <tr><td>Scroll-back, lines kept</td><td>How many lines of earlier output to keep so you can scroll back through them. 10,000 by default; the most is 100,000, and 0 turns scroll-back off. See <a href="#scrollback">Scrolling back</a>.</td></tr>
     <tr><td>TrueType file</td><td>Draw the screen with a monospace TrueType or OpenType font of your choice, such as a Nerd Font for shell prompts, instead of the built-in VT520 font. Type its file name, or leave it empty for the built-in font. Windows keeps fonts you installed for yourself in <code>%LOCALAPPDATA%\Microsoft\Windows\Fonts</code>. A BDF bitmap font can also be used: put it at <code>font.bdf</code> in <a href="#files">the settings folder</a>.</td></tr>
     <tr><td>Decode host text as UTF-8</td><td>On by default, so accents and symbols from current hosts display correctly. Bytes that are not valid UTF-8 are still shown as VT520 8-bit text, so older hosts keep working. Turn it off for a host that uses accented characters in the old 8-bit way and where you type them: with it on, typed accents are sent as UTF-8.</td></tr>
     <tr><td>Close a tab when the host closes its connection</td><td>Off by default: the tab stays open, showing the end of the session. See <a href="#ended">When a connection ends</a>. It applies to shells and serial ports ending too.</td></tr>
@@ -646,6 +602,23 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
     are open.</li>
   <li>Each tab is an independent terminal, with its own screen, pages and state. A profile's Set-Up and Preferences
     changes follow its open tabs.</li>
+</ul>
+
+<h3 id="scrollback">Scrolling back</h3>
+<p>
+  Lines that scroll off the top of the screen are kept, up to the number set in <a href="#preferences">Preferences</a>
+  (10,000 by default), and the oldest are dropped first.
+</p>
+<ul>
+  <li><strong>Turn the mouse wheel</strong> over the screen to look back at earlier output, and forward again. The bar
+    down the right-hand side shows where you are; click it or drag its thumb to move further.</li>
+  <li><kbd>Shift</kbd>+<kbd>Page Up</kbd> and <kbd>Shift</kbd>+<kbd>Page Down</kbd> move a page at a time.</li>
+  <li>While you are looking back, new output carries on arriving below without moving what you are reading. Press any
+    key (or paste) and the view jumps back to the bottom, where the cursor is.</li>
+  <li>You can select and copy text from the scroll-back just as on the screen. Selecting does not move the cursor or
+    send anything to the host. Dragging a selection above or below the screen scrolls it.</li>
+  <li>Only whole-screen scrolling is kept: a full-screen program that scrolls just part of the screen does not fill
+    the scroll-back. When a connection ends and you reconnect, what was on the screen moves into the scroll-back.</li>
 </ul>
 
 <h3 id="clipboard">Copy and paste</h3>
@@ -679,6 +652,8 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
     <tr><td><kbd>Escape</kbd></td><td>DO (F16). The PC keyboard has no DO key. To send an actual ESC character, press <kbd>Ctrl</kbd>+<kbd>[</kbd>.</td></tr>
     <tr><td><kbd>Alt</kbd>+<kbd>F3</kbd> to <kbd>Alt</kbd>+<kbd>F10</kbd></td><td>F13 to F20. (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F1</kbd> to <kbd>F10</kbd> give F11 to F20.)</td></tr>
     <tr><td><kbd>Num Lock</kbd>, <kbd>/</kbd>, <kbd>*</kbd>, <kbd>-</kbd> on the numeric keypad</td><td>PF1, PF2, PF3, PF4 (Windows, Linux and macOS; on macOS the Clear key is PF1).</td></tr>
+    <tr><td>The other keys of the numeric keypad: <kbd>0</kbd> to <kbd>9</kbd>, <kbd>.</kbd>, <kbd>+</kbd> and <kbd>Enter</kbd></td><td>The VT520's keypad keys. They send the digits and a carriage return normally, and the application keypad sequences once the host turns on application keypad mode, as editors such as EDT do. The keypad's <kbd>Enter</kbd> is then a different key from the main <kbd>Enter</kbd> (RETURN).</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>Page Up</kbd>, <kbd>Shift</kbd>+<kbd>Page Down</kbd></td><td>Not sent to the host: they scroll back through the output (see <a href="#scrollback">Scrolling back</a>).</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Insert</kbd>, <kbd>Shift</kbd>+<kbd>Delete</kbd></td><td>Insert Here and Remove with the modifier (not copy and cut).</td></tr>
   </tbody>
 </table>
@@ -689,9 +664,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
   these keys behave as normal, and Num Lock is put back as it was.
 </p>
 <p>
-  The numeric keypad's other keys arrive as ordinary digits, so the VT520's application keypad mode has no effect on
-  them, except on Linux and macOS where the whole keypad is read by key position. More detail on the keyboard and its
-  limits is in the project's
+  More detail on the keyboard and its limits is in the project's
   <a href="keyboard.html">keyboard notes</a>.
 </p>
 
@@ -726,11 +699,9 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
 <ul>
   <li><strong>Only VT mode.</strong> The ASCII emulations (WYSE, TVI, ADDS, SCO) and the VT525's colour features are out
     of scope. The screen is white, green or amber on black, as on a real VT520.</li>
-  <li><strong>No scrollback.</strong> A real VT520 has none; use the terminal's pages, or your host's pager.</li>
   <li><strong>Not done yet:</strong> multiple sessions on one connection, XON/XOFF flow control, the remaining 94-character
-    DEC character sets, most of the numeric keypad (see <a href="#keyboard">The keyboard</a>), and a few Set-Up
-    dialogs.</li>
-  <li><strong>macOS</strong> support is best-effort, as described under <a href="#download">Download</a>.</li>
+    DEC character sets, and a few Set-Up dialogs.</li>
+  <li><strong>Linux and macOS</strong> are not currently supported (support for both is planned for the future), as described under <a href="#download">Download</a>.</li>
 </ul>
 
 
@@ -740,7 +711,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
 <table>
   <thead><tr><th>Problem</th><th>What to try</th></tr></thead>
   <tbody>
-    <tr><td>Windows or macOS warns about the installer or app</td><td>This is expected: the packages are not signed. See <a href="#unsigned">Warnings about unsigned packages</a>.</td></tr>
+    <tr><td>Windows warns about the installer</td><td>This is expected: the packages are not signed. See <a href="#unsigned">Warnings about unsigned packages</a>.</td></tr>
     <tr><td>A connection fails with <em>No such host is known</em> or <em>connection refused</em></td><td>Check the profile's Host and Port. The reason is shown in red in the New connection dialog.</td></tr>
     <tr><td>SSH keeps asking for a password</td><td>Keys in <code>~/.ssh</code> and the ssh-agent are tried first. Check that your key is loaded and that the host has its public half. You can also save the password in the profile.</td></tr>
     <tr><td>A shell prompt is misplaced or has extra blank space</td><td>Start the shell without the prompt tool; see <a href="#local">Fancy prompts</a>.</td></tr>

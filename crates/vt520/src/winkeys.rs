@@ -6,6 +6,9 @@
 //! Either way, for the keys below it consumes them and queues a [`KeyEvent`] for the app instead:
 //!
 //! - Num Lock, keypad `/`, `*` and `-` are PF1 to PF4, as on a VT keyboard.
+//! - The rest of the keypad (digits, `.`, `+` and its Enter) is sent as keypad keys, so it follows
+//!   Application Keypad mode. egui reports the keypad's Enter as the main Enter (a RETURN) and its
+//!   digits as typed text, so without this an application such as EDT cannot tell them apart.
 //! - Alt+F3 to Alt+F10 are F13 to F20 (Alt+F4 included, so it no longer closes the window).
 //! - Ctrl+Insert and Shift+Delete are the Insert Here and Remove keys with a modifier. egui-winit
 //!   takes them on Windows for copy and cut, which the app would then send as Ctrl+C (interrupt)
@@ -75,10 +78,10 @@ pub(crate) mod win {
     use crate::input::function_event;
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, Ordering};
-    use vt520_keyboard::{Key, KeyEvent, Mods};
+    use vt520_keyboard::{Key, KeyEvent, Mods, Pad};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_DELETE, VK_DIVIDE, VK_F10, VK_INSERT,
-        VK_F3, VK_MENU, VK_MULTIPLY, VK_NUMLOCK, VK_SHIFT, VK_SUBTRACT,
+        GetAsyncKeyState, GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_ADD, VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE,
+        VK_F10, VK_F3, VK_INSERT, VK_MENU, VK_MULTIPLY, VK_NUMLOCK, VK_NUMPAD0, VK_NUMPAD9, VK_RETURN, VK_SHIFT, VK_SUBTRACT,
     };
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -103,7 +106,7 @@ pub(crate) mod win {
         builder.with_msg_hook(|msg| {
             // SAFETY: winit passes a pointer to the MSG it has just retrieved.
             let msg = unsafe { &*(msg as *const MSG) };
-            on_message(msg.message, msg.wParam as u16)
+            on_message(msg.message, msg.wParam as u16, msg.lParam as usize)
         });
     }
 
@@ -116,8 +119,22 @@ pub(crate) mod win {
         KeyEvent::new(Key::Pf(n), Mods { shift: held(VK_SHIFT), ctrl: held(VK_CONTROL), alt: held(VK_MENU), extend: false })
     }
 
-    /// True when the message was ours and winit must not see it.
-    pub(super) fn on_message(message: u32, vk: u16) -> bool {
+    /// The keypad key a virtual key stands for, if it is one. The keypad's Enter has the same virtual
+    /// key as the main one and is told apart by the "extended" bit of the message's `lParam`. (With
+    /// Num Lock on, which the app keeps while a terminal has the keyboard, the digits and the
+    /// decimal point have their own virtual keys.)
+    pub(super) fn keypad_key(vk: u16, extended: bool) -> Option<Pad> {
+        match vk {
+            VK_NUMPAD0..=VK_NUMPAD9 => Some(Pad::Digit((vk - VK_NUMPAD0) as u8)),
+            VK_DECIMAL => Some(Pad::Decimal),
+            VK_ADD => Some(Pad::Plus),
+            VK_RETURN if extended => Some(Pad::Enter),
+            _ => None,
+        }
+    }
+
+    /// True when the message was ours and winit must not see it. `lparam` is the message's `lParam`.
+    pub(super) fn on_message(message: u32, vk: u16, lparam: usize) -> bool {
         let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
         let up = message == WM_KEYUP || message == WM_SYSKEYUP;
         if !down && !up {
@@ -154,6 +171,12 @@ pub(crate) mod win {
         if let Some(n) = pad {
             if down {
                 queue(pf(n));
+            }
+            return true;
+        }
+        if let Some(p) = keypad_key(vk, lparam >> 24 & 1 != 0) {
+            if down {
+                queue(KeyEvent::new(Key::Keypad(p), Mods { shift: held(VK_SHIFT), ctrl: held(VK_CONTROL), alt: held(VK_MENU), extend: false }));
             }
             return true;
         }
@@ -313,8 +336,8 @@ pub(crate) mod win {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use vt520_keyboard::Key;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_DIVIDE, VK_F4, VK_F5, VK_SUBTRACT};
+    use vt520_keyboard::{Key, Pad};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_ADD, VK_DECIMAL, VK_DIVIDE, VK_F4, VK_F5, VK_NUMPAD7, VK_RETURN, VK_SUBTRACT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP};
 
     // The queue and the active flag are shared by the whole process, so these tests take turns.
@@ -326,23 +349,39 @@ mod tests {
         take();
         // Not in a connected terminal: everything goes through untouched.
         super::ACTIVE.store(false, std::sync::atomic::Ordering::SeqCst);
-        assert!(!win::on_message(WM_KEYDOWN, VK_DIVIDE));
-        assert!(!win::on_message(WM_SYSKEYDOWN, VK_F4), "Alt+F4 closes the window there");
+        assert!(!win::on_message(WM_KEYDOWN, VK_DIVIDE, 0));
+        assert!(!win::on_message(WM_SYSKEYDOWN, VK_F4, 0), "Alt+F4 closes the window there");
+        assert!(!win::on_message(WM_KEYDOWN, VK_RETURN, 1 << 24), "the keypad is not ours outside a terminal");
         assert!(take().is_empty());
         super::ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
         // Keypad / and - are PF2 and PF4; the release is swallowed without an event.
-        assert!(win::on_message(WM_KEYDOWN, VK_DIVIDE));
-        assert!(win::on_message(WM_KEYUP, VK_DIVIDE));
-        assert!(win::on_message(WM_KEYDOWN, VK_SUBTRACT));
+        assert!(win::on_message(WM_KEYDOWN, VK_DIVIDE, 0));
+        assert!(win::on_message(WM_KEYUP, VK_DIVIDE, 0));
+        assert!(win::on_message(WM_KEYDOWN, VK_SUBTRACT, 0));
         // Alt+F4 is F14 (not a closed window) and Alt+F5 is F15.
-        assert!(win::on_message(WM_SYSKEYDOWN, VK_F4));
-        assert!(win::on_message(WM_SYSKEYUP, VK_F4));
-        assert!(win::on_message(WM_SYSKEYDOWN, VK_F5));
+        assert!(win::on_message(WM_SYSKEYDOWN, VK_F4, 0));
+        assert!(win::on_message(WM_SYSKEYUP, VK_F4, 0));
+        assert!(win::on_message(WM_SYSKEYDOWN, VK_F5, 0));
         let keys: Vec<Key> = take().into_iter().map(|e| e.key).collect();
         assert_eq!(keys, vec![Key::Pf(2), Key::Pf(4), Key::F(14), Key::F(15)]);
+        // The keypad's other keys are keypad keys: digits, the point, plus, and Enter (the extended
+        // Return), but not the main Return.
+        let extended = 1 << 24;
+        assert!(win::on_message(WM_KEYDOWN, VK_NUMPAD7, 0));
+        assert!(win::on_message(WM_KEYUP, VK_NUMPAD7, 0));
+        assert!(win::on_message(WM_KEYDOWN, VK_DECIMAL, 0));
+        assert!(win::on_message(WM_KEYDOWN, VK_ADD, 0));
+        assert!(win::on_message(WM_KEYDOWN, VK_RETURN, extended));
+        assert!(win::on_message(WM_KEYUP, VK_RETURN, extended));
+        assert!(!win::on_message(WM_KEYDOWN, VK_RETURN, 0), "the main Return is egui's");
+        let keys: Vec<Key> = take().into_iter().map(|e| e.key).collect();
+        assert_eq!(
+            keys,
+            vec![Key::Keypad(Pad::Digit(7)), Key::Keypad(Pad::Decimal), Key::Keypad(Pad::Plus), Key::Keypad(Pad::Enter)]
+        );
         // Plain F4 (no Alt) and ordinary keys are left to winit.
-        assert!(!win::on_message(WM_KEYDOWN, VK_F4));
-        assert!(!win::on_message(WM_KEYDOWN, 0x41));
+        assert!(!win::on_message(WM_KEYDOWN, VK_F4, 0));
+        assert!(!win::on_message(WM_KEYDOWN, 0x41, 0));
         assert!(take().is_empty());
         super::ACTIVE.store(false, std::sync::atomic::Ordering::SeqCst);
     }

@@ -29,6 +29,12 @@ table 8-12, keypad tables 8-4/8-5, DECCKM/DECBKM/LNM/KAM, VT and IBM PC styles).
   `SS3 P/Q/R/S` in every mode (VT52 mode: `ESC P/Q/R/S`), and DECPFK can reprogram them (stations
   90, 95, 100, 105). While a connected terminal has the keyboard the app keeps the real Num Lock on,
   so the keypad is numeric, and puts it back as it found it when the terminal loses the keyboard.
+- **The rest of the numeric keypad** (digits, `.`, `+` and Enter) is sent as keypad keys, so it follows
+  DECKPAM/DECKPNM (Table 8-4/8-5): digits and CR in numeric mode, `SS3 p`..`y`, `n`, `l`, `M` in application
+  mode. The keypad's Enter is a different key from the main Enter (RETURN), which always sends CR. On
+  Windows the message hook does this (see below); on Linux and macOS `keytap.rs` does.
+- **Shift+Page Up / Shift+Page Down** scroll the scroll-back and are not sent to the host. Any other key
+  returns the view to the bottom.
 - Ctrl+C, Ctrl+X reach the host as control characters. Selecting text with the mouse copies it (see `selection.rs`).
   Ctrl+V pastes. Ctrl+PageUp / Ctrl+PageDown switch tabs.
 
@@ -55,16 +61,18 @@ toggle-it-back path is the fallback.
 
 ## Limitations
 
-- egui cannot see Caps Lock and cannot tell the keypad from the main block, so apart from the PF
-  keys the numeric keypad tables are implemented and tested in the crate but unreachable from the
-  window (keypad digits arrive as typed digits, so DECKPAM has no effect on them).
+- egui cannot see Caps Lock and cannot tell the keypad from the main block. On Windows the message hook
+  reads the keypad by virtual key: with Num Lock on (which the app keeps) the digits, `.` and `+` have
+  their own virtual keys, and the keypad's Enter is `VK_RETURN` with the extended bit set in `lParam`.
+  Shift+keypad digit is not handled: with Num Lock on Windows turns it into the navigation keys
+  (Home, End, ...), which arrive as those keys.
 - On Linux and macOS there is no message hook. `vt520/src/keytap.rs` wraps eframe's winit
   application instead (the app runs on its own event loop there) and reads winit's physical keys,
   which carry the keypad position, under the same "connected terminal has the keyboard" rule. It
   gives PF1 to PF4 (a Mac's Clear key stands in for Num Lock), Alt/Option+F3..F10 as F13..F20, and
   reads the whole keypad by physical key, so it stays numeric whatever the Num Lock state (which
-  cannot be set from there, and which the PF1 press toggles on X11 and Wayland). The keypad then
-  follows DECKPAM and Table 8-5 there, unlike on Windows, where digits still arrive as typed text.
+  cannot be set from there, and which the PF1 press toggles on X11 and Wayland). The keypad
+  follows DECKPAM and Table 8-5 there as on Windows.
   The desktop may take Alt+F-keys first (window managers use Alt+F2, Alt+F4 and others), and a
   laptop with no keypad has no PF keys at all. Not yet run on either platform.
 - Ctrl+keypad `*` and `+` (pan up/down, Table 8-6) are unreachable, because `*` is PF3.
