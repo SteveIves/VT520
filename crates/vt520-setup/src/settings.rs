@@ -191,6 +191,46 @@ impl Settings {
         std::fs::write(path, self.to_json(None))
     }
 
+    /// The Terminal IDs the chosen emulation mode can announce. VT100 mode offers only the VT100 family and VT52 mode
+    /// only VT52; announcing a VT520 there would promise features the mode does not have. (The manual lets Set-Up
+    /// hold any combination, but it is a contradiction nobody wants.)
+    pub fn terminal_ids_for_mode(emulation_mode: &str) -> &'static [&'static str] {
+        match emulation_mode {
+            "VT52" => &["VT52"],
+            "VT100" => &["VT100", "VT101", "VT102"],
+            _ => &["VT100", "VT101", "VT102", "VT220", "VT320", "VT420", "VT520"],
+        }
+    }
+
+    /// The Terminal ID to host a mode starts with when it is chosen: the highest its device class announces. That is
+    /// VT52 for VT52 mode, VT102 for VT100 mode (what it is compatible with) and VT520 otherwise.
+    pub fn default_terminal_id_for_mode(emulation_mode: &str) -> &'static str {
+        match emulation_mode {
+            "VT52" => "VT52",
+            "VT100" => "VT102",
+            _ => "VT520",
+        }
+    }
+
+    /// Choose an emulation mode, and with it that mode's Terminal ID to host.
+    pub fn set_emulation_mode(&mut self, cat: &Catalogue, mode: &str) -> Result<(), SettingError> {
+        self.set(cat, "emulation_mode", mode)?;
+        let mode = self.get_text("emulation_mode").unwrap_or("VT520").to_string();
+        self.set(cat, "terminal_id_to_host", Self::default_terminal_id_for_mode(&mode))
+    }
+
+    /// The Terminal ID to host that is in effect: the chosen one, unless the emulation mode cannot announce it (which
+    /// only a hand-edited file can arrange), in which case the mode's own.
+    pub fn effective_terminal_id(&self) -> &str {
+        let chosen = self.get_text("terminal_id_to_host").unwrap_or("VT520");
+        let mode = self.get_text("emulation_mode").unwrap_or("VT520");
+        if Self::terminal_ids_for_mode(mode).contains(&chosen) {
+            chosen
+        } else {
+            Self::default_terminal_id_for_mode(mode)
+        }
+    }
+
     /// The core's view of these settings.
     pub fn terminal_config(&self) -> TerminalConfig {
         let b = |id: &str| self.get_bool(id).unwrap_or(false);
@@ -222,7 +262,9 @@ impl Settings {
             "VT52" => (1, true),
             _ => (5, false),
         };
-        c.terminal_id = match t("terminal_id_to_host") {
+        c.terminal_id = match self.effective_terminal_id() {
+            // VT52 mode answers as a VT52 whatever this is; it is what a host gets after leaving VT52 mode.
+            "VT52" => 2,
             "VT100" => 0,
             "VT101" => 1,
             "VT102" => 2,
@@ -395,6 +437,32 @@ mod tests {
         assert_eq!(cfg.print_full_page, d.print_full_page);
         assert_eq!(cfg.status_type, d.status_type);
         assert_eq!(cfg.autorepeat, d.autorepeat);
+    }
+
+    #[test]
+    fn vt100_mode_announces_only_a_vt100_family_id() {
+        let c = cat();
+        let mut s = Settings::factory(&c);
+        assert_eq!(s.effective_terminal_id(), "VT520");
+        s.set(&c, "terminal_id_to_host", "VT420").unwrap();
+        s.set_emulation_mode(&c, "VT100").unwrap();
+        assert_eq!(s.get_text("terminal_id_to_host"), Some("VT102"), "choosing VT100 mode chooses VT102");
+        assert_eq!(s.terminal_config().terminal_id, 2);
+        s.set(&c, "terminal_id_to_host", "VT101").unwrap();
+        assert_eq!(s.effective_terminal_id(), "VT101", "another VT100-family ID can still be chosen");
+        s.set_emulation_mode(&c, "VT52").unwrap();
+        assert_eq!(s.get_text("terminal_id_to_host"), Some("VT52"), "VT52 mode reports VT52");
+        assert_eq!(Settings::terminal_ids_for_mode("VT52"), ["VT52"]);
+        s.set_emulation_mode(&c, "VT520").unwrap();
+        assert_eq!(s.get_text("terminal_id_to_host"), Some("VT520"), "and VT520 mode goes back to VT520");
+        // A hand-edited file that pairs VT100 mode with a VT420 ID still announces a VT102.
+        s.set(&c, "emulation_mode", "VT100").unwrap();
+        s.set(&c, "terminal_id_to_host", "VT420").unwrap();
+        assert_eq!(s.effective_terminal_id(), "VT102");
+        s.set(&c, "emulation_mode", "VT52").unwrap();
+        assert_eq!(s.effective_terminal_id(), "VT52");
+        assert_eq!(Settings::terminal_ids_for_mode("VT100"), ["VT100", "VT101", "VT102"]);
+        assert!(!Settings::terminal_ids_for_mode("VT520").contains(&"VT52"), "VT52 is a mode of its own");
     }
 
     #[test]

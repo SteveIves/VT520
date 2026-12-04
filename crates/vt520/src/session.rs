@@ -57,6 +57,8 @@ pub struct Session {
     pub print_file: Option<PathBuf>,
     size: (usize, usize),
     trace: Option<std::fs::File>,
+    /// When the trace began: each line says how long after that it happened.
+    trace_t0: Option<std::time::Instant>,
     /// How many lines the view is scrolled back from the screen (0 shows the screen itself).
     scroll_back: usize,
     /// `Terminal::scrolled_total` when the view was last kept in step.
@@ -84,7 +86,7 @@ impl Session {
     #[cfg(test)]
     pub fn open(target: Target, config: TerminalConfig, style: Style) -> Result<Session, String> {
         let term = Terminal::with_config(config);
-        let conn = Connection::open(target.clone(), term.cols() as u16, term.rows() as u16, None)?;
+        let conn = Connection::open(target.clone(), term.cols() as u16, term.rows() as u16, None, "vt520")?;
         Ok(Session::with_connection(target, conn, term, style))
     }
 
@@ -123,6 +125,7 @@ impl Session {
             print_file: None,
             size,
             trace: None,
+            trace_t0: None,
             scroll_back: 0,
             seen_total: 0,
         }
@@ -163,13 +166,20 @@ impl Session {
     /// Log traffic to `path` (appending) from now on.
     pub fn start_trace(&mut self, path: &std::path::Path) {
         self.trace = std::fs::OpenOptions::new().create(true).append(true).open(path).ok();
+        self.trace_t0 = Some(std::time::Instant::now());
+        self.term.set_record_unhandled(self.trace.is_some());
         self.log("#", &format!("session to {}", self.target.label()));
     }
 
     fn log(&self, dir: &str, text: &str) {
         if let Some(f) = &self.trace {
-            let _ = writeln!(&*f, "{dir} {text}");
+            let _ = writeln!(&*f, "{} {dir} {text}", self.trace_stamp());
         }
+    }
+
+    /// Milliseconds since the trace began, as `+1234ms`.
+    fn trace_stamp(&self) -> String {
+        format!("+{:>6}ms", self.trace_t0.map_or(0, |t| t.elapsed().as_millis()))
     }
 
     /// Tell the user the connection is not there and what they can do about it. When the host has
@@ -216,8 +226,8 @@ impl Session {
             while let Ok(ev) = conn.events.try_recv() {
                 match ev {
                     Event::Data(d) => {
-                        if let Some(f) = &self.trace {
-                            let _ = writeln!(&*f, "< {}", trace_escape(&d));
+                        if self.trace.is_some() {
+                            self.log("<", &trace_escape(&d));
                         }
                         if self.hold {
                             self.held.extend(d);
@@ -358,6 +368,12 @@ impl Session {
         if !out.is_empty() {
             self.send(out);
         }
+        // Sequences the terminal ignored: a query among them is one the host waits for in vain.
+        if self.trace.is_some() {
+            for seq in self.term.take_unhandled() {
+                self.log("!", &format!("ignored {}", trace_escape(&seq)));
+            }
+        }
         let printed = self.term.take_printer_output();
         if !printed.is_empty() {
             if let Some(path) = &self.print_file {
@@ -493,7 +509,7 @@ impl Session {
     /// Open a new connection to the same target.
     pub fn reconnect(&mut self) {
         let (cols, rows) = (self.term.cols() as u16, self.term.rows() as u16);
-        match Connection::open(self.target.clone(), cols, rows, None) {
+        match Connection::open(self.target.clone(), cols, rows, None, self.prefs.term_type()) {
             Ok(conn) => self.attach(conn),
             Err(e) => self.reconnect_failed(&e),
         }
@@ -660,7 +676,7 @@ mod tests {
         assert!(!s.want_reconnect);
 
         // The connection opens: the tab carries on as a normal session.
-        let conn = Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None).unwrap();
+        let conn = Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None, "vt520").unwrap();
         s.term.feed(b"\x1b[?7h"); // a mode in effect when the connection opens
         otx.send(Ok(conn)).unwrap();
         wait_for(&mut s, "welcome");

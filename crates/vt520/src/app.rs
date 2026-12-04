@@ -265,6 +265,18 @@ impl App {
         self.sessions.get(self.active).map_or(&self.lib.default_prefs, |s| &s.prefs)
     }
 
+    /// A new terminal for `profile`. When its Preferences let the window decide the size, the terminal starts at the
+    /// size the window has room for now, so the host is told the real size when it connects and not the Set-Up's
+    /// 80x24 (the window would only be fitted a frame later, after a login may already have asked).
+    fn new_terminal(&self, profile: u64) -> Terminal {
+        let mut t = Terminal::with_config(self.lib.setup(profile).terminal_config());
+        let change = self.lib.profile(profile).map_or(self.lib.default_prefs.resize, |p| p.prefs.resize) == ResizeMode::ChangeSize;
+        if change && self.last_win.0 > 0 && self.last_win.1 > 0 {
+            t.resize_window(self.last_win.0, self.last_win.1);
+        }
+        t
+    }
+
     /// Start opening a connection without blocking the window. `poll_pending` finishes the job.
     /// With `reuse`, the connection replaces the ended one in that tab instead of opening a new tab.
     /// `profile` is the profile it belongs to; its Set-Up shapes the new terminal.
@@ -272,12 +284,12 @@ impl App {
         let (term, cols, rows) = match reuse.and_then(|i| self.sessions.get(i)) {
             Some(s) => (None, s.term.cols() as u16, s.term.rows() as u16),
             None => {
-                let t = Terminal::with_config(self.lib.setup(profile).terminal_config());
+                let t = self.new_terminal(profile);
                 let (c, r) = (t.cols() as u16, t.rows() as u16);
                 (Some(t), c, r)
             }
         };
-        let (rx, questions, typed) = spawn_open(ctx, target.clone(), cols, rows, self.remembered(profile));
+        let (rx, questions, typed) = spawn_open(ctx, target.clone(), cols, rows, self.remembered(profile), self.term_type(profile));
         self.pending = Some(Pending { profile, target, term, reuse, rx, typed, save_password: false, cancelled: false, questions, question: None, answer: String::new() });
     }
 
@@ -329,8 +341,8 @@ impl App {
 
     /// Open a tab straight away; it shows the progress and asks its questions itself.
     fn open_in_tab(&mut self, ctx: &egui::Context, profile: u64, target: Target) {
-        let term = Terminal::with_config(self.lib.setup(profile).terminal_config());
-        let (outcome, questions, typed) = spawn_open(ctx, target.clone(), term.cols() as u16, term.rows() as u16, self.remembered(profile));
+        let term = self.new_terminal(profile);
+        let (outcome, questions, typed) = spawn_open(ctx, target.clone(), term.cols() as u16, term.rows() as u16, self.remembered(profile), self.term_type(profile));
         let mut s = Session::connecting(target, term, Style::IbmPc, outcome, questions);
         s.typed = Some(typed);
         self.add_session(s, profile);
@@ -378,11 +390,18 @@ impl App {
 
     /// Show a new tab for a connection opened from `profile`. The tab takes a copy of the
     /// profile's Preferences.
+    /// The terminal type to announce for a connection made from this profile.
+    fn term_type(&self, profile: u64) -> String {
+        let prefs = self.lib.profile(profile).map_or(&self.lib.default_prefs, |p| &p.prefs);
+        prefs.term_type().to_string()
+    }
+
     fn add_session(&mut self, mut s: Session, profile: u64) {
         s.profile = profile;
         s.prefs = self.lib.profile(profile).map_or_else(|| self.lib.default_prefs.clone(), |p| p.prefs.clone());
         s.name = self.lib.profile(profile).map(|p| p.name.clone()).unwrap_or_default();
         s.term.set_utf8(s.prefs.utf8);
+        s.term.set_reports_colour(s.prefs.ansi_colors);
         s.term.set_scrollback_limit(s.prefs.scrollback_lines);
         let dir = config_dir();
         let _ = std::fs::create_dir_all(&dir);
@@ -882,6 +901,11 @@ impl App {
         let opt = PaintOptions {
             scale,
             colors,
+            color_mode: render::ColorMode {
+                ansi: s.prefs.ansi_colors,
+                bold_bright: s.prefs.bold_is_bright,
+                light: !ui.visuals().dark_mode,
+            },
             blink_on: (t * 2.0) as u64 % 2 == 0,
             cursor: true,
             selection: self.selection.map(|(_, s)| s),
@@ -988,7 +1012,7 @@ fn load_user_font(dir: &std::path::Path, notice: &mut Option<String>) -> Option<
 /// system credential store can be slow or ask the user to unlock it) and handed to an SSH login.
 ///
 /// The third result is where a password the user types is left if the login succeeds with it.
-fn spawn_open(ctx: &egui::Context, target: Target, cols: u16, rows: u16, remembered: Option<(u64, Endpoint)>) -> (Receiver<Result<Connection, String>>, Receiver<Question>, TypedPassword) {
+fn spawn_open(ctx: &egui::Context, target: Target, cols: u16, rows: u16, remembered: Option<(u64, Endpoint)>, term_type: String) -> (Receiver<Result<Connection, String>>, Receiver<Question>, TypedPassword) {
     let (tx, outcome) = mpsc::channel();
     let (qtx, questions) = mpsc::channel();
     let c = ctx.clone();
@@ -1008,7 +1032,7 @@ fn spawn_open(ctx: &egui::Context, target: Target, cols: u16, rows: u16, remembe
         if let Some((profile, endpoint)) = remembered {
             ia.password = secrets::load_password(&secrets::OsStore, profile, &endpoint);
         }
-        let _ = tx.send(Connection::open(target, cols, rows, Some(ia)));
+        let _ = tx.send(Connection::open(target, cols, rows, Some(ia), &term_type));
         c.request_repaint();
     });
     (outcome, questions, typed)
@@ -1113,13 +1137,16 @@ impl eframe::App for App {
             s.sync_scrollback();
         }
         self.collect_password_offers();
+        if self.view == View::Terminal {
+            self.announce_terminal_types();
+        }
         // Enter in an ended SSH tab: reconnect, asking for passwords again if the host wants them.
         for i in 0..self.sessions.len() {
             if std::mem::take(&mut self.sessions[i].want_reconnect) {
                 let target = self.sessions[i].target.clone();
                 if Self::asks_in_terminal(&self.sessions[i].prefs, &target) {
                     let (cols, rows) = (self.sessions[i].term.cols() as u16, self.sessions[i].term.rows() as u16);
-                    let (outcome, questions, typed) = spawn_open(&ctx, target, cols, rows, self.remembered(self.sessions[i].profile));
+                    let (outcome, questions, typed) = spawn_open(&ctx, target, cols, rows, self.remembered(self.sessions[i].profile), self.sessions[i].prefs.term_type().to_string());
                     self.sessions[i].begin_connect(outcome, questions);
                     self.sessions[i].typed = Some(typed);
                 } else if self.pending.is_none() {

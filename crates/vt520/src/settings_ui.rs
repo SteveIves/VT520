@@ -3,7 +3,7 @@
 //! the defaults that new profiles start from. Saving and applying changes is the caller's job.
 
 use crate::layout;
-use crate::prefs::{Prefs, ResizeMode, MAX_FONT_HEIGHT, MAX_SCROLLBACK_LINES, MIN_FONT_HEIGHT};
+use crate::prefs::{Prefs, ResizeMode, DEFAULT_TERMINAL_TYPE, MAX_FONT_HEIGHT, MAX_SCROLLBACK_LINES, MIN_FONT_HEIGHT, TERMINAL_TYPES};
 use crate::profiles::Endpoint;
 use crate::tabs;
 use eframe::egui::{self, Vec2};
@@ -41,17 +41,32 @@ pub fn setting_row(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, 
             }
         }
         SettingKind::Enum => {
-            let cur = settings.get_text(&s.id).unwrap_or("").to_string();
+            // The Terminal ID to host depends on the emulation mode: VT100 and VT52 mode offer only the VT100 family,
+            // and show the one in effect if an earlier choice does not fit.
+            let narrowed = s.id == "terminal_id_to_host";
+            let is_mode = s.id == "emulation_mode";
+            let cur = if narrowed { settings.effective_terminal_id().to_string() } else { settings.get_text(&s.id).unwrap_or("").to_string() };
+            let allowed = Settings::terminal_ids_for_mode(settings.get_text("emulation_mode").unwrap_or("VT520"));
             ui.horizontal(|ui| {
                 ui.label(&s.label);
                 egui::ComboBox::from_id_salt(&s.id).selected_text(cur.clone()).show_ui(ui, |ui| {
-                    for c in &s.choices {
-                        if ui.selectable_label(&cur == c, c).clicked() && settings.set(cat, &s.id, c.as_str()).is_ok() {
-                            changed = true;
+                    for c in s.choices.iter().filter(|c| !narrowed || allowed.contains(&c.as_str())) {
+                        if !ui.selectable_label(&cur == c, c).clicked() {
+                            continue;
                         }
+                        // A mode brings its own Terminal ID to host with it.
+                        let done = if is_mode { settings.set_emulation_mode(cat, c) } else { settings.set(cat, &s.id, c.as_str()) };
+                        changed |= done.is_ok();
                     }
                 });
             });
+            if narrowed && allowed.len() < s.choices.len() {
+                ui.small(if allowed.len() == 1 {
+                    "VT52 mode identifies itself as a VT52."
+                } else {
+                    "VT100 mode announces a VT100-family ID only."
+                });
+            }
         }
         SettingKind::Text => {
             let mut v = settings.get_text(&s.id).unwrap_or("").to_string();
@@ -190,6 +205,36 @@ pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> boo
                 }
             });
         });
+        ui.checkbox(&mut prefs.ansi_colors, "Show ANSI colours");
+        ui.small(
+            "Shows the colours a host asks for: the 16 standard colours, the 256-colour palette and true colour.              The real VT520 is monochrome, so turn it off for the strict look; text then uses only the screen colour.",
+        );
+        ui.add_enabled(
+            prefs.ansi_colors,
+            egui::Checkbox::new(&mut prefs.bold_is_bright, "Show bold text in the bright form of its colour"),
+        );
+        ui.separator();
+        ui.strong("Terminal type");
+        ui.horizontal(|ui| {
+            ui.label("Name given to the host");
+            let preset = TERMINAL_TYPES.contains(&prefs.terminal_type.as_str());
+            egui::ComboBox::from_id_salt("terminal-type")
+                .selected_text(if preset { prefs.terminal_type.as_str() } else { "Other..." })
+                .show_ui(ui, |ui| {
+                    for t in TERMINAL_TYPES {
+                        ui.selectable_value(&mut prefs.terminal_type, t.to_string(), t);
+                    }
+                    if ui.selectable_label(!preset, "Other...").clicked() && preset {
+                        prefs.terminal_type.clear();
+                    }
+                });
+            if !preset {
+                ui.add(egui::TextEdit::singleline(&mut prefs.terminal_type).desired_width(150.0).hint_text(DEFAULT_TERMINAL_TYPE));
+            }
+        });
+        ui.small(
+            "The name a host looks up in its terminal database (TERM) to learn what this terminal can do, sent when the connection starts. It is separate from the Set-Up's \"Terminal ID to host\", which is what the terminal answers              when the host asks \"what are you?\". A host sends colour only if its database says this name has it, and vt520              does not: choose vt525 for 8 colours. xterm-256color gets 256 colours and true colour from most programs, but              also promises xterm features this terminal lacks (such as the alternate screen), so vt525 is the safer choice.              Applies from the next connection; Telnet is also told straight away, though many hosts read it only at login.",
+        );
         ui.separator();
         ui.strong("Scroll-back");
         ui.horizontal(|ui| {

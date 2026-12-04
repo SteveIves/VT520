@@ -55,6 +55,11 @@ Rocky 9, or the RPM will no longer install there.
 
 - **Windows.** A per-machine install in `Program Files\VT520` with a Start menu shortcut, and a licence page.
   Installing a newer MSI replaces an older install (`UpgradeCode` in `vt520.wxs` must never change).
+  The installer stops with "VT520 is running. Close all VT520 windows, then run this installer again." if
+  `vt520.exe` is running (it cannot replace the file, and Windows Installer would otherwise wait for it): the
+  WiX util extension's `CloseApplication` finds the process, and its action is run again before `InstallValidate`,
+  where the extension's own would be too late. `CaArch` (`X64` or `A64`) names its binary. The release job checks
+  the refusal with a stand-in process called `vt520.exe`.
   Uninstalling leaves the user's settings in `%APPDATA%\SteveIves\vt520`. The installer's text is the
   repository's `LICENSE.md` (`make-license-rtf.ps1` converts it).
 - **Linux (switched off).** The program in `/usr/bin`, a desktop entry and the icon. The packaging details are in

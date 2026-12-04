@@ -14,8 +14,8 @@ as an issue in this repository.
 ---
 
 A software emulation of the DEC VT520 terminal, written in Rust. It is a tabbed desktop application
-that behaves like a VT520 in VT mode (the ASCII emulations and the VT525 colour features are not
-included), driven from a PC keyboard, and it connects to modern hosts as well as old ones. Windows
+that behaves like a VT520 in VT mode (the ASCII emulations and the VT525's own colour machinery are not
+included, but ANSI colour is shown), driven from a PC keyboard, and it connects to modern hosts as well as old ones. Windows
 is the first target.
 
 ## Documentation
@@ -81,7 +81,8 @@ wrong with the download (the checksums are there to check that). What you will s
   reproduced for each profile. Changes apply to its open tabs and are saved at once, and the factory
   defaults can be restored. The Set-Up key opens the page for the profile of the current tab.
 - **Preferences**, also per profile: how the terminal follows window resizing (scale the font, or
-  change rows and columns as PuTTY does), screen colour, a custom TrueType or BDF font, UTF-8 decoding,
+  change rows and columns as PuTTY does), screen colour, ANSI colours (the 16 colours, the 256-colour palette and
+  true colour, switched off for the strict monochrome look), the terminal type announced to the host, a custom TrueType or BDF font, UTF-8 decoding,
   closing tabs when the host disconnects, and logging of host traffic.
 - **Light and dark mode.** A small sun/moon button to the right of the Profiles tab switches the
   whole window between the two. In light mode the terminal screens turn from light text on black to
@@ -93,7 +94,9 @@ wrong with the download (the checksums are there to check that). What you will s
 - **Everyday conveniences.** Selecting text copies it to the clipboard and right-click pastes.
   When a host drops a connection the tab offers Enter to reconnect or Escape to close it.
 
-Not included: scrollback, colour, and the ASCII-terminal emulations.
+Not included: the ASCII-terminal emulations, and the VT525's own colour features (its colour tables and Set-Up
+colour menu). ANSI colour from hosts (SGR) is shown; hosts only send it if the terminal type, set in Preferences,
+has colour in their terminal database (`vt525` has 8 colours, `xterm-256color` has 256).
 
 ## Local shells and fancy prompts
 

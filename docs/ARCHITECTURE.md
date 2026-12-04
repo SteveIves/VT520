@@ -69,9 +69,33 @@ Compatibility testing: esctest (GPL-2.0, run against the emulator through a pty;
 vttest, and golden tests from the manual's examples. Where esctest's xterm expectations differ from
 the VT520 manual, the manual wins.
 
-Known deviation from the manual, because real hosts need it: ECH (erase character) works in VT200
-mode (level 2) and above, although the manual lists it as level 4 only. OpenVMS puts a VT500 into VT200
-mode with DECSCL 62 and its menu code then erases pop-ups with ECH; ignoring it left old menus on screen.
+Operating levels. DECSCL selects level 1 (VT100 mode) or levels 2 to 5; models map to 2 = VT220, 3 = VT320,
+4 = VT420, 5 = VT520 (VT420 manual, Appendix C). Level 1 ignores the VT200-series functions listed in the
+VT420 manual's Table 4-1: ICH, ECH, DECSED, DECSEL, DECSCA, DECSTR, DECRQSS, DECDLD, DECAUPSS/DECRQUPSS,
+S7C1T/S8C1T, LS2/LS3 and the right-hand locking shifts, SS2/SS3, DECNKM and DECSCPP, SGR 22/24/25/27, and
+designation of G2/G3 or any set but ASCII, the national sets and DEC Special Graphics. It also clears the
+eighth bit of received bytes (not in UTF-8 mode). Tests: `crates/vt520-core/tests/level_gating.rs`.
+
+Terminal ID to host and Emulation mode. The manual lets Set-Up hold any pair, but VT100 mode offers only the VT100-family IDs and VT52 mode only VT52 (`Settings::terminal_ids_for_mode`), and choosing a mode sets the highest ID of its class (VT52, VT102, or VT520: `set_emulation_mode`). A file that pairs them wrongly still announces the mode's own (`effective_terminal_id`), and the core answers DA1 as at most a VT102 at level 1.
+
+ANSI colour is an extension (the VT520 is monochrome; the manual has SGR 30-49 only for the VT525). The core always
+stores it: `Attr` is `{ flags, fg, bg }` with `Color::{Default, Indexed, Rgb}`, SGR 30-37, 40-47, 90-107, 39, 49, and
+38/48 in `;` and `:` forms are read, and erase, insert, delete and scroll leave blanks with the current background
+(background-colour erase, as xterm; DECERA, DECSERA and DECALN excepted). Whether it is shown is the renderer's
+`ColorMode` (the `ansi_colors` preference), and hosts only send it for a `TERM` whose terminfo has colour (the
+`terminal_type` preference). Tests: `crates/vt520-core/tests/colour.rs`, `crates/vt520/src/palette.rs`.
+
+DECSCL does the hard reset the manual describes but keeps the screen text and the cursor position (a real VT520 clears the
+screen). OpenVMS selects its level after printing the welcome and last-login lines, and xterm and PuTTY show them.
+A hard reset also keeps a size the window has set (`Core::fitted`) instead of going back to 80x24.
+DA1 lists extension 22 (ANSI colour, as the VT525 does) when the `ansi_colors` preference is on (`Terminal::set_reports_colour`),
+which is how a host such as OpenVMS can learn that it may use colour; `TODO(verify)` that VMS reads it.
+
+Known deviation from the manual, because real hosts need it: ECH (erase character), ICH, DECSED, DECSEL and
+DECSCA work in VT200 mode (level 2) and above, although the VT520 manual lists them as level 4 only. The
+VT420 manual (Table 4-1), the VT220 and VT320 manuals ("VT300 mode only") all say only level 1 lacks them.
+OpenVMS puts a VT500 into VT200 mode with DECSCL 62 and its menu code then erases pop-ups with ECH;
+ignoring it left old menus on screen.
 
 ## Status of vt520-core (first cut)
 Implemented: DEC state-machine parser (7/8-bit, C1), single/double-width/height line attributes

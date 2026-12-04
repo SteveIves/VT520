@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 use crate::charset::{Charset, Nrc};
 use crate::drcs::{LoadParams, SoftFonts};
 use crate::parser::{Params, Parser, Perform};
-use crate::screen::{Attr, Cell, Line, LineAttr, Page, MAX_COLS};
+use crate::screen::{Attr, Cell, Color, Line, LineAttr, Page, MAX_COLS};
 
 const MIN_WINDOW_COLS: usize = 20;
 const MIN_WINDOW_ROWS: usize = 4;
@@ -92,8 +92,14 @@ impl Default for TerminalConfig {
 enum Erase {
     Normal,
     Selective,
+    /// ED 2: every cell, guarded or not.
     Force,
+    /// DECERA: every cell in a rectangle.
+    Rect,
 }
+
+/// The most ignored sequences kept between two looks at them.
+const UNHANDLED_LIMIT: usize = 64;
 
 const SLPP_VALUES: [usize; 9] = [24, 25, 36, 41, 42, 48, 52, 53, 72];
 
@@ -251,6 +257,8 @@ pub const DEFAULT_SCROLLBACK: usize = 10_000;
 pub(crate) struct Core {
     rows: usize,
     cols: usize,
+    /// The size the window last gave the display (`resize_window`), kept across a hard reset.
+    fitted: Option<(usize, usize)>,
     pages: Vec<Page>,
     cur_page: usize,
     row: usize,
@@ -273,6 +281,11 @@ pub(crate) struct Core {
     ss: Option<usize>,
     saved: Option<SavedCursor>,
     out: Vec<u8>,
+    /// Remember the control sequences that did nothing (for the trace log), up to `UNHANDLED_LIMIT` at a time.
+    record_unhandled: bool,
+    unhandled: Vec<Vec<u8>>,
+    /// Whether DA1 lists ANSI colour (extension 22), which only the VT525 had; see `Terminal::set_reports_colour`.
+    reports_colour: bool,
     last_char: Option<char>,
     tx_8bit_c1: bool,
     answerback: Vec<u8>,
@@ -333,6 +346,7 @@ impl Core {
         let mut c = Core {
             rows: 24,
             cols: 80,
+            fitted: None,
             pages: Vec::new(),
             cur_page: 0,
             row: 0,
@@ -354,6 +368,9 @@ impl Core {
             ss: None,
             saved: None,
             out: Vec::new(),
+            record_unhandled: false,
+            unhandled: Vec::new(),
+            reports_colour: false,
             last_char: None,
             tx_8bit_c1: false,
             answerback: Vec::new(),
@@ -544,10 +561,14 @@ impl Core {
         for &(m, v) in &cfg.private_modes {
             self.inert.insert(m, v);
         }
-        self.cols = if cfg.columns_132 { 132 } else { 80 };
+        // A hard reset (RIS, or the DECSCL a host sends when it picks its level, as OpenVMS does at login) goes back
+        // to the Set-Up size, 80 or 132 by 24. A window that sets the size keeps its own: the Set-Up values date from
+        // terminals that had two sizes, and a window that shrank to 80x24 on every login would be of no use.
+        let (cols, rows) = self.fitted.unwrap_or((if cfg.columns_132 { 132 } else { 80 }, cfg.lines_per_page));
+        self.cols = cols;
         self.cur_page = 0;
         self.pages.clear();
-        self.set_rows(cfg.lines_per_page);
+        self.set_rows(rows);
         self.clear_all_pages();
         self.soft_reset();
         // soft_reset restores the fixed Table 5-6 values; a hard reset recalls the saved Set-Up ones.
@@ -716,21 +737,31 @@ impl Core {
         }
     }
 
+    /// The cell that erasing, inserting, deleting and scrolling leave behind: a space that keeps the
+    /// current background colour but none of the other attributes (background-colour erase, as colour
+    /// terminals and the hosts written for them expect).
+    /// TODO(verify): the programmer manual has no colour, so this follows xterm.
+    fn blank_cell(&self) -> Cell {
+        Cell { attr: Attr { flags: 0, fg: Color::Default, bg: self.attr.bg }, ..Cell::default() }
+    }
+
     /// Shift cells `col..=right` right by `n`, blanking the vacated cells.
     fn insert_cells(&mut self, row: usize, col: usize, right: usize, n: usize) {
         let n = n.min(right + 1 - col);
+        let blank = self.blank_cell();
         let cells = &mut self.page().lines[row].cells;
         for c in (col..=right).rev() {
-            cells[c] = if c >= col + n { cells[c - n] } else { Cell::default() };
+            cells[c] = if c >= col + n { cells[c - n] } else { blank };
         }
     }
 
     /// Shift cells `col..=right` left by `n`, blanking the cells at the right.
     fn delete_cells(&mut self, row: usize, col: usize, right: usize, n: usize) {
         let n = n.min(right + 1 - col);
+        let blank = self.blank_cell();
         let cells = &mut self.page().lines[row].cells;
         for c in col..=right {
-            cells[c] = if c + n <= right { cells[c + n] } else { Cell::default() };
+            cells[c] = if c + n <= right { cells[c + n] } else { blank };
         }
     }
 
@@ -901,7 +932,7 @@ impl Core {
                 (l, r)
             };
             for c in c0..=c1 {
-                let a = &mut self.pages[self.cur_page].lines[row].cells[c].attr.0;
+                let a = &mut self.pages[self.cur_page].lines[row].cells[c].attr.flags;
                 *a = ((*a & !clear) | set) ^ toggle;
             }
         }
@@ -937,25 +968,27 @@ impl Core {
         if self.full_width() {
             let save = save && top == 0 && bottom + 1 == self.rows && self.cur_page == 0 && self.parked.is_none();
             let mut gone = Vec::new();
+            let bg = self.attr.bg;
             let lines = &mut self.page().lines;
             if save {
                 for l in &mut lines[..n] {
-                    gone.push(std::mem::replace(l, Line::blank()));
+                    gone.push(std::mem::replace(l, Line::blank_with(bg)));
                 }
             }
             lines[top..=bottom].rotate_left(n);
             for l in &mut lines[bottom + 1 - n..=bottom] {
-                *l = Line::blank();
+                *l = Line::blank_with(bg);
             }
             for l in gone {
                 self.push_history(l);
             }
         } else {
             let (l, r) = (self.lm(), self.region_right());
+            let blank = self.blank_cell();
             let lines = &mut self.page().lines;
             for row in top..=bottom {
                 for c in l..=r {
-                    lines[row].cells[c] = if row + n <= bottom { lines[row + n].cells[c] } else { Cell::default() };
+                    lines[row].cells[c] = if row + n <= bottom { lines[row + n].cells[c] } else { blank };
                 }
             }
         }
@@ -994,17 +1027,19 @@ impl Core {
             return;
         }
         if self.full_width() {
+            let bg = self.attr.bg;
             let lines = &mut self.page().lines;
             lines[top..=bottom].rotate_right(n);
             for l in &mut lines[top..top + n] {
-                *l = Line::blank();
+                *l = Line::blank_with(bg);
             }
         } else {
             let (l, r) = (self.lm(), self.region_right());
+            let blank = self.blank_cell();
             let lines = &mut self.page().lines;
             for row in (top..=bottom).rev() {
                 for c in l..=r {
-                    lines[row].cells[c] = if row >= top + n { lines[row - n].cells[c] } else { Cell::default() };
+                    lines[row].cells[c] = if row >= top + n { lines[row - n].cells[c] } else { blank };
                 }
             }
         }
@@ -1103,6 +1138,7 @@ impl Core {
     // ---- erasing ---------------------------------------------------------
 
     fn erase_cells(&mut self, row: usize, c0: usize, c1: usize, mode: Erase) {
+        let blank = self.blank_cell();
         let cells = &mut self.page().lines[row].cells;
         for c in c0..=c1.min(MAX_COLS - 1) {
             match mode {
@@ -1115,10 +1151,12 @@ impl Core {
                 // ED/EL/ECH: skip ISO guarded cells; DECSCA protection does not matter.
                 Erase::Normal => {
                     if !cells[c].guarded {
-                        cells[c] = Cell::default();
+                        cells[c] = blank;
                     }
                 }
-                Erase::Force => cells[c] = Cell::default(),
+                Erase::Force => cells[c] = blank,
+                // Rectangular erase leaves the colours alone, as DECALN and DECSERA do.
+                Erase::Rect => cells[c] = Cell::default(),
             }
         }
     }
@@ -1226,7 +1264,7 @@ impl Core {
     fn erase_rect(&mut self, p: &Params, selective: bool) {
         let Some((t, l, b, r)) = self.rect(p, 0) else { return };
         for row in t..=b {
-            self.erase_cells(row, l, r, if selective { Erase::Selective } else { Erase::Force });
+            self.erase_cells(row, l, r, if selective { Erase::Selective } else { Erase::Rect });
         }
     }
 
@@ -1383,6 +1421,7 @@ impl Core {
     pub fn resize_window(&mut self, cols: usize, rows: usize) {
         let cols = cols.clamp(MIN_WINDOW_COLS, MAX_COLS);
         let rows = rows.clamp(MIN_WINDOW_ROWS, MAX_WINDOW_ROWS);
+        self.fitted = Some((cols, rows));
         if cols == self.cols && rows == self.rows {
             return;
         }
@@ -1471,7 +1510,7 @@ impl Core {
             8 => self.modes.arm = on,
             25 => self.modes.tcem = on,
             42 => self.modes.nrcm = on,
-            66 => self.modes.nkm = on,
+            66 if self.level >= 2 => self.modes.nkm = on,
             69 if self.level >= 4 => {
                 self.modes.lrmm = on;
                 if on {
@@ -1538,13 +1577,16 @@ impl Core {
     // ---- reports ---------------------------------------------------------
 
     fn primary_da(&mut self) {
-        let body = match self.terminal_id {
+        // VT100 mode never claims to be more than a VT102, whatever ID was chosen before the level changed.
+        let id = if self.level == 1 { self.terminal_id.min(2) } else { self.terminal_id };
+        let body = match id {
             0 => "?1;2c",
             1 => "?1;0c",
             2 => "?6c",
             5 => "?62;1;2;7;8c",
             7 => "?63;1;2;7;8c",
             9 => "?64;1;2;7;8;9;15;18;21c",
+            _ if self.reports_colour => "?65;1;2;7;9;12;18;19;21;22;23;24;42;44;45;46c",
             _ => "?65;1;2;7;9;12;18;19;21;23;24;42;44;45;46c",
         };
         self.send_csi(body);
@@ -1576,6 +1618,15 @@ impl Core {
             if self.attr.has(flag) {
                 s.push(';');
                 s.push_str(code);
+            }
+        }
+        for (color, base, bright, extended) in [(self.attr.fg, 30, 90, 38), (self.attr.bg, 40, 100, 48)] {
+            match color {
+                Color::Default => {}
+                Color::Indexed(n) if n < 8 => s.push_str(&format!(";{}", base + u16::from(n))),
+                Color::Indexed(n) if n < 16 => s.push_str(&format!(";{}", bright + u16::from(n) - 8)),
+                Color::Indexed(n) => s.push_str(&format!(";{extended};5;{n}")),
+                Color::Rgb(r, g, b) => s.push_str(&format!(";{extended};2;{r};{g};{b}")),
             }
         }
         s
@@ -1617,21 +1668,77 @@ impl Core {
             self.attr = Attr::default();
             return;
         }
-        for v in p.iter() {
-            match v.unwrap_or(0) {
+        let mut i = 0;
+        while i < p.len() {
+            let v = p.raw(i).unwrap_or(0);
+            // Colon sub-parameters that belong to this code (`4:3`, `38:2::r:g:b`).
+            let mut end = i + 1;
+            while end < p.len() && p.is_sub(end) {
+                end += 1;
+            }
+            match v {
                 0 => self.attr = Attr::default(),
                 1 => self.attr.set(Attr::BOLD, true),
-                4 => self.attr.set(Attr::UNDERLINE, true),
+                // `4:0` is underline off and `4:n` a style of underline; only the plain one is drawn.
+                4 => self.attr.set(Attr::UNDERLINE, !(end > i + 1 && p.get0(i + 1) == 0)),
                 5 => self.attr.set(Attr::BLINK, true),
                 7 => self.attr.set(Attr::REVERSE, true),
                 8 => self.attr.set(Attr::INVISIBLE, true),
-                22 => self.attr.set(Attr::BOLD, false),
-                24 => self.attr.set(Attr::UNDERLINE, false),
-                25 => self.attr.set(Attr::BLINK, false),
-                27 => self.attr.set(Attr::REVERSE, false),
+                // The "off" codes are level 2 and up (SGR table: VT100 mode has only 0, 1, 4, 5 and 7).
+                22 if self.level >= 2 => self.attr.set(Attr::BOLD, false),
+                24 if self.level >= 2 => self.attr.set(Attr::UNDERLINE, false),
+                25 if self.level >= 2 => self.attr.set(Attr::BLINK, false),
+                27 if self.level >= 2 => self.attr.set(Attr::REVERSE, false),
                 28 => self.attr.set(Attr::INVISIBLE, false),
+                30..=37 => self.attr.fg = Color::Indexed((v - 30) as u8),
+                39 => self.attr.fg = Color::Default,
+                40..=47 => self.attr.bg = Color::Indexed((v - 40) as u8),
+                49 => self.attr.bg = Color::Default,
+                90..=97 => self.attr.fg = Color::Indexed((v - 90) as u8 + 8),
+                100..=107 => self.attr.bg = Color::Indexed((v - 100) as u8 + 8),
+                // 38 and 48 set the foreground and background, 58 an underline colour that is not drawn
+                // but must still be skipped, or its `5` would read as "blink".
+                38 | 48 | 58 => match Self::extended_color(p, i, end) {
+                    // A malformed or truncated colour ends the sequence, as in xterm.
+                    None => return,
+                    Some((color, next)) => {
+                        match v {
+                            38 => self.attr.fg = color,
+                            48 => self.attr.bg = color,
+                            _ => {}
+                        }
+                        i = next;
+                        continue;
+                    }
+                },
                 _ => {}
             }
+            i = end;
+        }
+    }
+
+    /// The colour introduced by SGR 38, 48 or 58 at parameter `i`, and the index of the next parameter.
+    /// `end` is the end of `i`'s colon sub-parameters. Both `38;5;n` and `38:5:n` (and the true-colour
+    /// forms `38;2;r;g;b`, `38:2:r:g:b` and `38:2::r:g:b` with an empty colour-space slot) are read.
+    /// `None` means the colour is truncated or invalid.
+    fn extended_color(p: &Params, i: usize, end: usize) -> Option<(Color, usize)> {
+        let byte = |v: u16| u8::try_from(v).ok();
+        if end > i + 1 {
+            // Colon form: everything is inside this parameter's sub-parameters.
+            let sub: Vec<u16> = (i + 1..end).map(|k| p.get0(k)).collect();
+            let color = match sub.as_slice() {
+                [5, n] => Color::Indexed(byte(*n)?),
+                [2, r, g, b] | [2, _, r, g, b] => Color::Rgb(byte(*r)?, byte(*g)?, byte(*b)?),
+                _ => return None,
+            };
+            return Some((color, end));
+        }
+        match p.get0(i + 1) {
+            5 if i + 2 < p.len() => Some((Color::Indexed(byte(p.get0(i + 2))?), i + 3)),
+            2 if i + 4 < p.len() => {
+                Some((Color::Rgb(byte(p.get0(i + 2))?, byte(p.get0(i + 3))?, byte(p.get0(i + 4))?), i + 5))
+            }
+            _ => None,
         }
     }
 
@@ -1688,6 +1795,11 @@ impl Core {
         let mut dscs = inter[1..].to_vec();
         dscs.push(fin);
         if let Some(set) = self.charset_lookup(is96, &dscs) {
+            // VT100 mode has G0 and G1 only, and only ASCII, the national sets and DEC Special
+            // Graphics (no supplemental, Technical or soft sets; VT420 manual, Table 5-1).
+            if self.level == 1 && (slot > 1 || !matches!(set, Charset::Ascii | Charset::DecSpecial | Charset::Uk | Charset::Nrcs(_))) {
+                return;
+            }
             // 96-character sets exist only in G1-G3.
             if !(set.is_96() && slot == 0) {
                 self.g[slot] = set;
@@ -2058,6 +2170,13 @@ impl Core {
         v
     }
 
+    /// Keep a sequence that did nothing, if asked to.
+    fn note_unhandled(&mut self, seq: Vec<u8>) {
+        if self.record_unhandled && self.unhandled.len() < UNHANDLED_LIMIT {
+            self.unhandled.push(seq);
+        }
+    }
+
     fn send_dcs(&mut self, body: &[u8]) {
         let mut v = self.dcs_intro().to_vec();
         v.extend_from_slice(body);
@@ -2166,7 +2285,7 @@ impl Core {
                 }
                 self.cur_page = (pg - 1).min(self.pages.len() - 1);
                 self.modes.origin = flags & 1 != 0;
-                self.attr = Attr(0);
+                self.attr = Attr::default();
                 for (bit, flag) in [(1, Attr::BOLD), (2, Attr::UNDERLINE), (4, Attr::BLINK), (8, Attr::REVERSE)] {
                     self.attr.set(flag, rend & bit != 0);
                 }
@@ -2338,16 +2457,17 @@ impl Perform for Core {
             ([], b'V') => self.spa = true,
             ([], b'W') => self.spa = false,
             ([], b'M') => self.reverse_index(),
-            ([], b'N') => self.ss = Some(2),
-            ([], b'O') => self.ss = Some(3),
+            ([], b'N') if self.level >= 2 => self.ss = Some(2),
+            ([], b'O') if self.level >= 2 => self.ss = Some(3),
             ([], b'c') => self.hard_reset(),
             ([], b'=') => self.modes.nkm = true,
             ([], b'>') => self.modes.nkm = false,
-            ([], b'n') => self.gl = 2,
-            ([], b'o') => self.gl = 3,
-            ([], b'|') => self.gr = 3,
-            ([], b'}') => self.gr = 2,
-            ([], b'~') => self.gr = 1,
+            // LS2, LS3, LS3R, LS2R and LS1R: VT100 mode has only G0 and G1 (VT420 manual, Table 4-1).
+            ([], b'n') if self.level >= 2 => self.gl = 2,
+            ([], b'o') if self.level >= 2 => self.gl = 3,
+            ([], b'|') if self.level >= 2 => self.gr = 3,
+            ([], b'}') if self.level >= 2 => self.gr = 2,
+            ([], b'~') if self.level >= 2 => self.gr = 1,
             ([], b'6') if self.level >= 4 => {
                 // DECBI: back index.
                 if self.col == self.lm() {
@@ -2395,8 +2515,9 @@ impl Perform for Core {
                 }
                 self.home();
             }
-            ([b' '], b'F') => self.tx_8bit_c1 = false,
-            ([b' '], b'G') => self.tx_8bit_c1 = true,
+            // S7C1T and S8C1T are ignored in VT100 mode (S7C1T/S8C1T in the manual, Table 4-1).
+            ([b' '], b'F') if self.level >= 2 => self.tx_8bit_c1 = false,
+            ([b' '], b'G') if self.level >= 2 => self.tx_8bit_c1 = true,
             // ANSI conformance levels (manual, ACS): levels 1 and 2 put ASCII in G0 and ISO Latin-1
             // in G1 and map G0 to GL and G1 to GR; level 3 maps ASCII into G0 and GL only.
             ([b' '], b'L' | b'M') if self.level >= 4 => {
@@ -2413,9 +2534,15 @@ impl Perform for Core {
             (i, f) if matches!(i.first(), Some(b')' | b'-')) => self.designate(1, i, f),
             (i, f) if matches!(i.first(), Some(b'*' | b'.')) => self.designate(2, i, f),
             (i, f) if matches!(i.first(), Some(b'+' | b'/')) => self.designate(3, i, f),
-            _ => {}
+            _ => {
+                let mut v = vec![0x1b];
+                v.extend_from_slice(inter);
+                v.push(fin);
+                self.note_unhandled(v);
+            }
         }
     }
+
 
     fn csi(&mut self, p: &Params, inter: &[u8], marker: Option<u8>, fin: u8) {
         if self.printer_controller && !(marker.is_none() && inter.is_empty() && fin == b'i' && p.get0(0) == 4) {
@@ -2466,11 +2593,14 @@ impl Perform for Core {
             }
             (None, [], b'J') => self.erase_in_display(p.get0(0), false),
             (None, [], b'K') => self.erase_in_line(p.get0(0), false),
-            (Some(b'?'), [], b'J') => self.erase_in_display(p.get0(0), true),
-            (Some(b'?'), [], b'K') => self.erase_in_line(p.get0(0), true),
+            // DECSED, DECSEL, DECSCA, ICH, ECH: the VT520 manual says level 4, but the VT420 manual
+            // (Table 4-1) and the VT320 guide ("VT300 mode only") make level 1 the only one without them,
+            // and the VT220 had them too. They work at level 2 and above.
+            (Some(b'?'), [], b'J') if self.level >= 2 => self.erase_in_display(p.get0(0), true),
+            (Some(b'?'), [], b'K') if self.level >= 2 => self.erase_in_line(p.get0(0), true),
             (None, [], b'L') => self.insert_lines(n(0)),
             (None, [], b'M') => self.delete_lines(n(0)),
-            (None, [], b'@') => {
+            (None, [], b'@') if self.level >= 2 => {
                 if self.col >= self.lm() && self.col <= self.rm() {
                     let (row, col, rm) = (self.row, self.col, self.rm());
                     self.insert_cells(row, col, rm, n(0));
@@ -2523,7 +2653,7 @@ impl Perform for Core {
                 }
             }
             (None, [b'$'], b'w') if self.level >= 4 => self.presentation_report(p.get0(0)),
-            (None, [b'&'], b'u') => {
+            (None, [b'&'], b'u') if self.level >= 2 => {
                 let (pn, name) = self.upss.clone();
                 let mut body = format!("{pn}!u").into_bytes();
                 body.extend(name);
@@ -2656,16 +2786,34 @@ impl Perform for Core {
                     self.cursor_style = p.get0(0).max(1) as u8;
                 }
             }
-            (None, [b'"'], b'q') => match p.get0(0) {
+            (None, [b'"'], b'q') if self.level >= 2 => match p.get0(0) {
                 0 | 2 => self.protect = false,
                 1 => self.protect = true,
                 _ => {}
             },
+            (None, [b'"'], b'v') if self.level >= 2 => {
+                // DECRQDE: report the displayed extent as DECRPDE (lines, columns, left column, top line, page).
+                // The whole page is always displayed, so the extent is the page and the corner is 1,1. OpenVMS asks
+                // this after login and waits several seconds for the answer if there is none.
+                // TODO(verify): the manual lists DECRQDE for level 4 and above; answering from level 2 is deliberate,
+                // since VMS asks again after it has selected VT200 mode.
+                let body = format!("{};{};1;1;{}\"w", self.rows, self.cols, self.cur_page + 1);
+                self.send_csi(&body);
+            }
             (None, [b'"'], b'p') => {
                 let level = p.get0(0);
                 if (61..=65).contains(&level) {
-                    // Manual: changing the operating level performs a hard reset (RIS).
+                    // Manual: changing the operating level performs a hard reset (RIS), which clears the screen.
+                    // Deliberate deviation: the text and the cursor stay. OpenVMS selects its level after it has
+                    // printed the welcome and last-login lines, and xterm and PuTTY, which do not clear here, show them.
+                    let kept = (self.pages.clone(), self.cur_page, self.row, self.col, self.rows, self.cols);
                     self.hard_reset();
+                    if (self.rows, self.cols, self.pages.len()) == (kept.4, kept.5, kept.0.len()) {
+                        self.pages = kept.0;
+                        self.cur_page = kept.1;
+                        self.row = kept.2;
+                        self.col = kept.3;
+                    }
                     self.level = (level - 60) as u8;
                     if level == 61 {
                         self.tx_8bit_c1 = false;
@@ -2674,8 +2822,8 @@ impl Perform for Core {
                     }
                 }
             }
-            (None, [b'!'], b'p') => self.soft_reset(),
-            (None, [b'$'], b'|') => {
+            (None, [b'!'], b'p') if self.level >= 2 => self.soft_reset(),
+            (None, [b'$'], b'|') if self.level >= 2 => {
                 let c = match p.get0(0) {
                     0 | 80 => Some(80),
                     132 => Some(132),
@@ -2712,7 +2860,12 @@ impl Perform for Core {
                     self.delete_columns(col, n(0));
                 }
             }
-            _ => {}
+            _ => {
+                if self.record_unhandled {
+                    let v = Self::rebuild_csi(p, inter, marker, fin);
+                    self.note_unhandled(v);
+                }
+            }
         }
     }
 
@@ -2722,21 +2875,31 @@ impl Perform for Core {
             *v = p.get0(i);
         }
         let kind = match (marker, inter, fin) {
-            (None, [b'$'], b'q') => {
+            (None, [b'$'], b'q') if self.level >= 2 => {
                 self.dcs = Dcs::Rqss(Vec::new());
                 return;
             }
-            (None, [], b'{') => Some(DcsKind::Dld),
+            (None, [], b'{') if self.level >= 2 => Some(DcsKind::Dld),
             (None, [], b'|') if self.level >= 3 => Some(DcsKind::Udk),
             (None, [b'"'], b'x' | b'z') if self.level >= 4 => Some(DcsKind::Pfk),
             (None, [b'!'], b'z') if self.level >= 4 => Some(DcsKind::Macro),
-            (None, [b'!'], b'u') => Some(DcsKind::Upss),
+            (None, [b'!'], b'u') if self.level >= 2 => Some(DcsKind::Upss),
             (None, [b'$'], b't') if self.level >= 4 => Some(DcsKind::Rsps),
             _ => None,
         };
         self.dcs = match kind {
             Some(kind) => Dcs::Collect { kind, p: pv, buf: Vec::new() },
-            None => Dcs::Ignore,
+            None => {
+                if self.record_unhandled {
+                    let mut v = b"P".to_vec();
+                    v.extend(marker);
+                    v.extend(p.iter().map(|x| x.map(|n| n.to_string()).unwrap_or_default()).collect::<Vec<_>>().join(";").bytes());
+                    v.extend_from_slice(inter);
+                    v.push(fin);
+                    self.note_unhandled(v);
+                }
+                Dcs::Ignore
+            }
         };
     }
 
@@ -2846,8 +3009,10 @@ impl Terminal {
         if self.utf8 {
             self.feed_utf8(data);
         } else {
+            // VT100 mode sets the eighth bit of every received character to 0 (VT420 manual, level 1).
+            let mask = if self.core.level == 1 { 0x7F } else { 0xFF };
             for &b in data {
-                self.parser.advance(&mut self.core, b);
+                self.parser.advance(&mut self.core, b & mask);
             }
         }
         self.run_pending_macros();
@@ -2869,6 +3034,12 @@ impl Terminal {
         self.core.archive_screen();
         self.core.hard_reset();
         self.core.resize_window(cols, rows);
+    }
+
+    /// Say in the answer to DA1 that the terminal has ANSI colour (extension 22, as the VT525 does), so a host that
+    /// asks, such as OpenVMS, can turn its colour on. Set when the colours are shown; off by default.
+    pub fn set_reports_colour(&mut self, on: bool) {
+        self.core.reports_colour = on;
     }
 
     /// Switch UTF-8 decoding on or off. In UTF-8 mode valid sequences are placed on the screen as
@@ -2952,6 +3123,18 @@ impl Terminal {
             }
         }
         self.core.pending.clear();
+    }
+
+    /// Start or stop remembering the sequences that did nothing (see `take_unhandled`).
+    pub fn set_record_unhandled(&mut self, on: bool) {
+        self.core.record_unhandled = on;
+        self.core.unhandled.clear();
+    }
+
+    /// The sequences ignored since the last call, each rebuilt in 7-bit form. Empty unless recording is on.
+    /// A query among them is one the host will wait for in vain.
+    pub fn take_unhandled(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.core.unhandled)
     }
 
     /// Bytes the terminal wants to send to the host (replies to queries). Drains the queue.

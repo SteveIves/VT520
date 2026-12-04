@@ -37,6 +37,8 @@ pub struct TelnetFilter {
     /// The host agreed to binary transmission (so CR need not be followed by NUL).
     pub binary_out: bool,
     sent_will: [bool; 256],
+    /// We announced TERMINAL-TYPE again; the host's DO in answer needs no second WILL.
+    renegotiating_ttype: bool,
 }
 
 impl TelnetFilter {
@@ -50,6 +52,7 @@ impl TelnetFilter {
             naws: false,
             binary_out: false,
             sent_will: [false; 256],
+            renegotiating_ttype: false,
         }
     }
 
@@ -109,6 +112,7 @@ impl TelnetFilter {
         match (verb, opt) {
             (WILL, OPT_ECHO | OPT_SGA | OPT_BINARY) => reply.extend([IAC, DO, opt]),
             (WILL, _) => reply.extend([IAC, DONT, opt]),
+            (DO, OPT_TTYPE) if self.renegotiating_ttype => self.renegotiating_ttype = false,
             (DO, OPT_TTYPE) => self.will(opt, reply),
             (DO, OPT_NAWS) => {
                 self.will(opt, reply);
@@ -136,6 +140,23 @@ impl TelnetFilter {
             self.sent_will[usize::from(opt)] = true;
             reply.extend([IAC, WILL, opt]);
         }
+    }
+
+    /// The terminal type changed while connected. If the host has already negotiated TERMINAL-TYPE, announce it
+    /// again (an unsolicited WILL) so that a host which is willing asks for the name afresh; it replies DO and then
+    /// SEND, and the answer carries the new name. Returns what to send; nothing if the name is the same or the host
+    /// never negotiated the option. Many hosts read the type only at login, so this is a best effort.
+    pub fn set_terminal_type(&mut self, name: &str) -> Vec<u8> {
+        let name = name.to_ascii_uppercase();
+        if name == self.terminal_type {
+            return Vec::new();
+        }
+        self.terminal_type = name;
+        if !self.sent_will[usize::from(OPT_TTYPE)] {
+            return Vec::new();
+        }
+        self.renegotiating_ttype = true;
+        vec![IAC, WILL, OPT_TTYPE]
     }
 
     fn subnegotiation(&mut self, reply: &mut Vec<u8>) {
@@ -228,6 +249,25 @@ mod tests {
         assert_eq!(f.input(&[IAC, WILL, 39]).1, [IAC, DONT, 39]);
         assert_eq!(f.input(&[IAC, DO, 39]).1, [IAC, WONT, 39]);
         assert_eq!(f.input(&[IAC, WONT, 39]).1, [0u8; 0], "no answer to WONT: that would loop");
+    }
+
+    #[test]
+    fn a_new_terminal_type_is_announced_again_and_reported_when_asked() {
+        let mut f = filter();
+        assert!(f.set_terminal_type("vt525").is_empty(), "the host has not negotiated the option yet");
+        f.set_terminal_type("VT520");
+        assert_eq!(f.input(&[IAC, DO, OPT_TTYPE]).1, [IAC, WILL, OPT_TTYPE]);
+        assert!(f.set_terminal_type("vt520").is_empty(), "the same name changes nothing");
+        assert_eq!(f.set_terminal_type("vt525"), [IAC, WILL, OPT_TTYPE]);
+        // The host's DO in answer is not answered with a second WILL, then SEND gets the new name.
+        assert_eq!(f.input(&[IAC, DO, OPT_TTYPE]).1, [0u8; 0]);
+        let r = f.input(&[IAC, SB, OPT_TTYPE, 1, IAC, SE]).1;
+        let mut want = vec![IAC, SB, OPT_TTYPE, 0];
+        want.extend(b"VT525");
+        want.extend([IAC, SE]);
+        assert_eq!(r, want);
+        // A later, unprompted DO is treated as before.
+        assert_eq!(f.input(&[IAC, DO, OPT_TTYPE]).1, [0u8; 0]);
     }
 
     #[test]

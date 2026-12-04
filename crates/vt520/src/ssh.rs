@@ -72,7 +72,7 @@ enum Cmd {
 }
 
 /// Open an SSH session with a shell on a pseudo-terminal. Blocks until the user is logged in.
-pub fn open(user: &str, host: &str, port: u16, cols: u16, rows: u16, ia: Option<Interaction>) -> Result<Connection, String> {
+pub fn open(user: &str, host: &str, port: u16, cols: u16, rows: u16, ia: Option<Interaction>, term_type: &str) -> Result<Connection, String> {
     let ia = ia.ok_or("SSH needs a window to ask for passwords and host keys")?;
     let bad = |v: &str| v.is_empty() || v.chars().any(|c| c.is_whitespace() || c.is_control());
     if bad(host) || (!user.is_empty() && bad(user)) {
@@ -96,6 +96,7 @@ pub fn open(user: &str, host: &str, port: u16, cols: u16, rows: u16, ia: Option<
         }
     }
 
+    let term_type = term_type.to_string();
     let (etx, erx) = mpsc::channel();
     let (wtx, wrx) = mpsc::channel::<Vec<u8>>();
     let (ctx, crx) = tmpsc::unbounded_channel::<Cmd>();
@@ -112,7 +113,7 @@ pub fn open(user: &str, host: &str, port: u16, cols: u16, rows: u16, ia: Option<
     });
 
     thread::spawn(move || match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        Ok(rt) => rt.block_on(run(Login { user, host, port, identities }, cols, rows, ia, ready_tx, etx, crx)),
+        Ok(rt) => rt.block_on(run(Login { user, host, port, identities, term_type }, cols, rows, ia, ready_tx, etx, crx)),
         Err(e) => {
             let _ = ready_tx.send(Err(e.to_string()));
         }
@@ -142,6 +143,8 @@ struct Login {
     host: String,
     port: u16,
     identities: Vec<PathBuf>,
+    /// The terminal type for the pty request.
+    term_type: String,
 }
 
 async fn run(
@@ -197,7 +200,7 @@ async fn run(
 }
 
 async fn establish(login: &Login, cols: u16, rows: u16, ia: &Interaction) -> Result<(client::Handle<Client>, russh::Channel<client::Msg>), String> {
-    let Login { user, host, port, identities } = login;
+    let Login { user, host, port, identities, term_type } = login;
     let (host, port) = (host.as_str(), *port);
     let stream = tcp_connect(host, port).await?;
     let _ = stream.set_nodelay(true);
@@ -216,7 +219,7 @@ async fn establish(login: &Login, cols: u16, rows: u16, ia: &Interaction) -> Res
     };
     authenticate(&mut handle, user, host, identities, ia).await?;
     let channel = handle.channel_open_session().await.map_err(|e| e.to_string())?;
-    channel.request_pty(false, "vt520", u32::from(cols), u32::from(rows), 0, 0, &[]).await.map_err(|e| e.to_string())?;
+    channel.request_pty(false, term_type, u32::from(cols), u32::from(rows), 0, 0, &[]).await.map_err(|e| e.to_string())?;
     channel.request_shell(true).await.map_err(|e| e.to_string())?;
     Ok((handle, channel))
 }
@@ -660,7 +663,7 @@ mod tests {
         let (_rt, port) = start_server();
         let (ia, asked, dir) = answerer("secret", true);
         let known = ia.ssh_dir.join("known_hosts");
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("connects");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").expect("connects");
         let first = read_until(&c, "hello");
         assert!(first.contains("pty vt520 80x24"), "{first:?}");
         c.send(b"abc".to_vec());
@@ -726,7 +729,7 @@ mod tests {
                 install_key(&ia, &key);
             }
             let start = Instant::now();
-            let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("connects");
+            let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").expect("connects");
             let logged_in = start.elapsed();
             read_until(&c, "hello");
             println!("{}: logged in after {:?}, first output after {:?}", if with_key { "key     " } else { "password" }, logged_in, start.elapsed());
@@ -744,7 +747,7 @@ mod tests {
         let (mut ia, asked, dir) = answerer("secret", true);
         ia.password = Some("secret".into());
         install_key(&ia, &key);
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in with the key");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").expect("logs in with the key");
         read_until(&c, "hello");
         assert_eq!(password_questions(&asked), 0, "{:?}", asked.lock().unwrap());
         assert_eq!(tries.load(Ordering::SeqCst), 0, "no password was sent");
@@ -758,7 +761,7 @@ mod tests {
         let (_rt, port) = start_server_with(server);
         let (ia, asked, dir) = answerer("secret", true);
         install_key(&ia, &new_key());
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in with the password");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").expect("logs in with the password");
         read_until(&c, "hello");
         assert_eq!(password_questions(&asked), 1, "{:?}", asked.lock().unwrap());
         assert_eq!(tries.load(Ordering::SeqCst), 1);
@@ -772,7 +775,7 @@ mod tests {
         let (_rt, port) = start_server_with(server);
         let (mut ia, asked, dir) = answerer("not asked", true);
         ia.password = Some("secret".into());
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").expect("logs in");
         read_until(&c, "hello");
         assert_eq!(password_questions(&asked), 0, "{:?}", asked.lock().unwrap());
         assert_eq!(tries.load(Ordering::SeqCst), 1);
@@ -786,7 +789,7 @@ mod tests {
         let (_rt, port) = start_server_with(server);
         let (mut ia, asked, dir) = answerer("secret", true);
         ia.password = Some("out of date".into());
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in after being asked");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").expect("logs in after being asked");
         read_until(&c, "hello");
         assert_eq!(password_questions(&asked), 1);
         assert_eq!(tries.load(Ordering::SeqCst), 2, "the remembered one once, then the typed one");
@@ -798,7 +801,7 @@ mod tests {
         let (_rt, port) = start_server_with(server);
         let (mut ia, _, dir) = answerer("also wrong", true);
         ia.password = Some("out of date".into());
-        assert!(open("steve", "127.0.0.1", port, 80, 24, Some(ia)).is_err());
+        assert!(open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").is_err());
         assert_eq!(tries.load(Ordering::SeqCst), 4, "one remembered try and three typed ones");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -810,7 +813,7 @@ mod tests {
         let (_rt, port) = start_server_with(server);
         let (mut ia, asked, dir) = answerer("not asked", true);
         ia.password = Some("secret".into());
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").expect("logs in");
         read_until(&c, "hello");
         assert_eq!(password_questions(&asked), 0, "{:?}", asked.lock().unwrap());
         assert_eq!(tries.load(Ordering::SeqCst), 1);
@@ -820,7 +823,7 @@ mod tests {
         let server = TestServer { keyboard: true, ..TestServer::password_only() };
         let (_rt, port) = start_server_with(server);
         let (ia, asked, dir) = answerer("secret", true);
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia)).expect("logs in");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia), "vt520").expect("logs in");
         read_until(&c, "hello");
         assert_eq!(password_questions(&asked), 1);
         let _ = std::fs::remove_dir_all(&dir);
@@ -834,7 +837,7 @@ mod tests {
     fn a_password_the_user_typed_is_reported_after_a_successful_login() {
         let (_rt, port) = start_server();
         let (ia, _, dir) = answerer("secret", true);
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone()), "vt520").expect("logs in");
         read_until(&c, "hello");
         assert_eq!(typed(&ia).as_deref(), Some("secret"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -842,7 +845,7 @@ mod tests {
         // Through keyboard-interactive too.
         let (_rt, port) = start_server_with(TestServer { keyboard: true, ..TestServer::password_only() });
         let (ia, _, dir) = answerer("secret", true);
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone()), "vt520").expect("logs in");
         read_until(&c, "hello");
         assert_eq!(typed(&ia).as_deref(), Some("secret"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -851,7 +854,7 @@ mod tests {
         let (_rt, port) = start_server();
         let (mut ia, _, dir) = answerer("secret", true);
         ia.password = Some("out of date".into());
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone()), "vt520").expect("logs in");
         read_until(&c, "hello");
         assert_eq!(typed(&ia).as_deref(), Some("secret"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -863,7 +866,7 @@ mod tests {
         let (_rt, port) = start_server_with(TestServer { key: Some(key.public_key().clone()), ..TestServer::password_only() });
         let (ia, _, dir) = answerer("secret", true);
         install_key(&ia, &key);
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in with the key");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone()), "vt520").expect("logs in with the key");
         read_until(&c, "hello");
         assert_eq!(typed(&ia), None);
         let _ = std::fs::remove_dir_all(&dir);
@@ -871,13 +874,13 @@ mod tests {
         let (_rt, port) = start_server();
         let (mut ia, _, dir) = answerer("not asked", true);
         ia.password = Some("secret".into());
-        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).expect("logs in");
+        let c = open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone()), "vt520").expect("logs in");
         read_until(&c, "hello");
         assert_eq!(typed(&ia), None, "a remembered password is not offered back");
         let _ = std::fs::remove_dir_all(&dir);
 
         let (ia, _, dir) = answerer("wrong", true);
-        assert!(open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone())).is_err());
+        assert!(open("steve", "127.0.0.1", port, 80, 24, Some(ia.clone()), "vt520").is_err());
         assert_eq!(typed(&ia), None, "a password that did not work is not offered");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -889,7 +892,7 @@ mod tests {
         std::fs::create_dir_all(&ia.ssh_dir).unwrap();
         std::fs::write(ia.ssh_dir.join("config"), format!("Host lab\n  HostName 127.0.0.1\n  User alice\n  Port {port}\n")).unwrap();
         // "lab" is only a name in the config file; the dialog's default port 22 gives way to the file's.
-        let c = open("", "lab", 22, 80, 24, Some(ia)).expect("connects through the alias");
+        let c = open("", "lab", 22, 80, 24, Some(ia), "vt520").expect("connects through the alias");
         read_until(&c, "hello");
         let asked = asked.lock().unwrap().clone();
         assert!(asked.iter().any(|t| t.contains("Password for alice@127.0.0.1")), "{asked:?}");
@@ -900,9 +903,9 @@ mod tests {
     fn a_remembered_host_is_not_asked_about_again() {
         let (_rt, port) = start_server();
         let (ia, asked, dir) = answerer("secret", true);
-        drop(open("u", "127.0.0.1", port, 80, 24, Some(ia.clone())).unwrap());
+        drop(open("u", "127.0.0.1", port, 80, 24, Some(ia.clone()), "vt520").unwrap());
         let before = asked.lock().unwrap().len();
-        let c = open("u", "127.0.0.1", port, 80, 24, Some(ia)).unwrap();
+        let c = open("u", "127.0.0.1", port, 80, 24, Some(ia), "vt520").unwrap();
         read_until(&c, "hello");
         let asked = asked.lock().unwrap().clone();
         assert!(asked[before..].iter().all(|t| !t.contains("authenticity")), "{asked:?}");
@@ -913,12 +916,12 @@ mod tests {
     fn a_wrong_password_fails_and_a_refused_host_key_stops_before_login() {
         let (_rt, port) = start_server();
         let (ia, _, dir) = answerer("wrong", true);
-        let err = open("u", "127.0.0.1", port, 80, 24, Some(ia)).err().expect("fails");
+        let err = open("u", "127.0.0.1", port, 80, 24, Some(ia), "vt520").err().expect("fails");
         assert!(err.contains("authentication failed"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
 
         let (ia, asked, dir) = answerer("secret", false);
-        let err = open("u", "127.0.0.1", port, 80, 24, Some(ia)).err().expect("fails");
+        let err = open("u", "127.0.0.1", port, 80, 24, Some(ia), "vt520").err().expect("fails");
         assert!(err.contains("not accepted"), "{err}");
         assert_eq!(asked.lock().unwrap().len(), 1, "no password was asked for");
         let _ = std::fs::remove_dir_all(&dir);
@@ -930,7 +933,7 @@ mod tests {
         let (ia, asked, dir) = answerer("secret", true);
         let other = russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
         russh::keys::known_hosts::learn_known_hosts_path("127.0.0.1", port, other.public_key(), &ia.ssh_dir.join("known_hosts")).unwrap();
-        let err = open("u", "127.0.0.1", port, 80, 24, Some(ia)).err().expect("fails");
+        let err = open("u", "127.0.0.1", port, 80, 24, Some(ia), "vt520").err().expect("fails");
         assert!(err.contains("has changed"), "{err}");
         assert!(asked.lock().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
@@ -940,7 +943,7 @@ mod tests {
     fn an_unreachable_ssh_host_gives_up_quickly() {
         let (ia, _, dir) = answerer("x", true);
         let start = Instant::now();
-        assert!(open("u", "192.0.2.1", 22, 80, 24, Some(ia)).is_err());
+        assert!(open("u", "192.0.2.1", 22, 80, 24, Some(ia), "vt520").is_err());
         assert!(start.elapsed() < Duration::from_secs(4), "took {:?}", start.elapsed());
         let _ = std::fs::remove_dir_all(&dir);
     }

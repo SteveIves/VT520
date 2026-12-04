@@ -14,12 +14,17 @@ fn reply(t: &mut Terminal) -> String {
 }
 
 #[test]
-fn decscl_performs_a_hard_reset() {
+fn decscl_performs_a_hard_reset_but_leaves_the_screen() {
     // Manual, DECSCL: "When you change the operating level, the terminal performs a hard reset."
+    // Everything is reset (saved cursor, insert mode) except the screen text and the cursor position, which stay so
+    // that what OpenVMS printed before choosing its level is not wiped; see the DECSCL handler in the core.
     let mut t = term("x\x1b[5;6H\x1b7\x1b[4h\x1b[61\"p");
-    assert_eq!(t.line_text(0), "");
+    assert_eq!(t.line_text(0), "x");
+    assert_eq!(t.cursor(), (4, 5));
     t.feed(b"\x1b8");
     assert_eq!(t.cursor(), (0, 0));
+    t.feed(b"y");
+    assert_eq!(t.line_text(0), "y", "insert mode is off again");
 }
 
 #[test]

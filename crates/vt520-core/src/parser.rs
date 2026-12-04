@@ -9,6 +9,9 @@ const MAX_STRING: usize = 4096;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Params {
     values: Vec<Option<u16>>,
+    /// Parallel to `values`: the parameter followed a colon, so it is a sub-parameter of the one before
+    /// it (`38:2::255:0:0`). Only `CSI ... m` accepts colons; other sequences with one are ignored.
+    subs: Vec<bool>,
 }
 
 impl Params {
@@ -36,6 +39,11 @@ impl Params {
             None | Some(0) => default,
             Some(v) => v,
         }
+    }
+
+    /// Whether parameter `i` is a colon-separated sub-parameter of the parameter before it.
+    pub fn is_sub(&self, i: usize) -> bool {
+        self.subs.get(i).copied().unwrap_or(false)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = Option<u16>> + '_ {
@@ -81,6 +89,10 @@ pub struct Parser {
     params: Params,
     current: Option<u16>,
     seen_param_byte: bool,
+    /// The next parameter pushed follows a colon.
+    next_is_sub: bool,
+    /// A colon appeared in this CSI sequence.
+    colon_seen: bool,
     intermediates: Vec<u8>,
     marker: Option<u8>,
     string_kind: u8,
@@ -102,6 +114,8 @@ impl Parser {
             params: Params::default(),
             current: None,
             seen_param_byte: false,
+            next_is_sub: false,
+            colon_seen: false,
             intermediates: Vec::new(),
             marker: None,
             string_kind: 0,
@@ -122,8 +136,11 @@ impl Parser {
 
     fn clear(&mut self) {
         self.params.values.clear();
+        self.params.subs.clear();
         self.current = None;
         self.seen_param_byte = false;
+        self.next_is_sub = false;
+        self.colon_seen = false;
         self.intermediates.clear();
         self.marker = None;
     }
@@ -131,7 +148,9 @@ impl Parser {
     fn push_param(&mut self) {
         if self.params.values.len() < MAX_PARAMS {
             self.params.values.push(self.current);
+            self.params.subs.push(self.next_is_sub);
         }
+        self.next_is_sub = false;
         self.current = None;
     }
 
@@ -237,7 +256,15 @@ impl Parser {
                     self.param_byte(b);
                     self.state = State::CsiParam;
                 }
-                b':' => self.state = State::CsiIgnore,
+                b':' => {
+                    // A sub-parameter separator. Whether the sequence is one that takes them is
+                    // decided at the final byte.
+                    self.seen_param_byte = true;
+                    self.colon_seen = true;
+                    self.push_param();
+                    self.next_is_sub = true;
+                    self.state = State::CsiParam;
+                }
                 0x3C..=0x3F => {
                     if self.state == State::CsiEntry {
                         self.marker = Some(b);
@@ -248,7 +275,10 @@ impl Parser {
                 }
                 0x40..=0x7E => {
                     self.finish_params();
-                    p.csi(&self.params, &self.intermediates, self.marker, b);
+                    // Only SGR takes sub-parameters; any other sequence containing a colon is ignored.
+                    if !self.colon_seen || (b == b'm' && self.marker.is_none()) {
+                        p.csi(&self.params, &self.intermediates, self.marker, b);
+                    }
                     self.state = State::Ground;
                 }
                 _ => {}
@@ -258,7 +288,9 @@ impl Parser {
                 0x20..=0x2F => self.intermediates.push(b),
                 0x30..=0x3F => self.state = State::CsiIgnore,
                 0x40..=0x7E => {
-                    p.csi(&self.params, &self.intermediates, self.marker, b);
+                    if !self.colon_seen {
+                        p.csi(&self.params, &self.intermediates, self.marker, b);
+                    }
                     self.state = State::Ground;
                 }
                 _ => {}

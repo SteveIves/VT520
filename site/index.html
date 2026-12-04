@@ -168,7 +168,7 @@
 </div>
 
 <p>
-  The ASCII-terminal emulations (WYSE, TVI, ADDS, SCO) and the VT525's colour are not included; see
+  The ASCII-terminal emulations (WYSE, TVI, ADDS, SCO) and the VT525's own colour features are not included; see
   <a href="#limits">What is not included</a>.
 </p>
 
@@ -580,14 +580,17 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
   <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
   <tbody>
     <tr><td>When the window is resized</td><td><strong>Change the number of rows and columns</strong> (the default) keeps the font size and gives the terminal more or fewer rows and columns, as PuTTY does; the host is told the new size. <strong>Scale the font to fill the window</strong> keeps the screen at its size and grows or shrinks the font instead. In the first case you can also choose the font height (or, if you have put a BDF font in place, its magnification, from 1 to 6). These sizes are for a display at 100% scaling and are multiplied by the Windows display scaling, so a height of 16 is 32 pixels tall on a display set to 200%.</td></tr>
-    <tr><td>Screen colour</td><td><strong>white</strong>, <strong>green</strong> or <strong>amber</strong>.</td></tr>
+    <tr><td>Screen colour</td><td><strong>white</strong>, <strong>green</strong> or <strong>amber</strong>. This is the colour of text that does not ask for another one.</td></tr>
+    <tr><td>Show ANSI colours</td><td>On by default. Shows the colours a host asks for: the 16 standard colours, the 256-colour palette and true colour, including coloured backgrounds. The real VT520 is monochrome, so turn this off for the strict look; every cell then uses only the screen colour. In light mode, text colours are darker so they can be read on the pale screen.</td></tr>
+    <tr><td>Show bold text in the bright form of its colour</td><td>On by default, as in most terminals: bold text in one of the colours 0 to 7 is drawn in its bright form. Only applies while ANSI colours are on.</td></tr>
+    <tr><td>Terminal type</td><td><strong>vt520</strong> by default. The name a host looks up in its terminal database to learn what this terminal can do: sent as <code>TERM</code> (for a local shell), in the SSH request, and over Telnet. Choose one from the list, or <strong>Other...</strong> to type a name. A host sends colour only if its database says this name has it, and <code>vt520</code> does not, so for coloured output choose <strong>vt525</strong> (8 colours) or <strong>xterm-256color</strong> (256 colours, and true colour from programs that support it). <code>xterm-256color</code> also promises features of xterm that this terminal lacks, such as the alternate screen, so <code>vt525</code> is the safer choice. This is not the Set-Up's <em>Terminal ID to host</em>, which is what the terminal answers when the host asks what it is. A change applies from the next connection; over Telnet the host is also told straight away, though many hosts only read it at login.</td></tr>
     <tr><td>Scroll-back, lines kept</td><td>How many lines of earlier output to keep so you can scroll back through them. 10,000 by default; the most is 100,000, and 0 turns scroll-back off. See <a href="#scrollback">Scrolling back</a>.</td></tr>
     <tr><td>TrueType file</td><td>Draw the screen with a monospace TrueType or OpenType font of your choice, such as a Nerd Font for shell prompts, instead of the built-in VT520 font. Type its file name, or leave it empty for the built-in font. Windows keeps fonts you installed for yourself in <code>%LOCALAPPDATA%\Microsoft\Windows\Fonts</code>. A BDF bitmap font can also be used: put it at <code>font.bdf</code> in <a href="#files">the settings folder</a>.</td></tr>
     <tr><td>Decode host text as UTF-8</td><td>On by default, so accents and symbols from current hosts display correctly. Bytes that are not valid UTF-8 are still shown as VT520 8-bit text, so older hosts keep working. Turn it off for a host that uses accented characters in the old 8-bit way and where you type them: with it on, typed accents are sent as UTF-8.</td></tr>
     <tr><td>Close a tab when the host closes its connection</td><td>Off by default: the tab stays open, showing the end of the session. See <a href="#ended">When a connection ends</a>. It applies to shells and serial ports ending too.</td></tr>
     <tr><td>Ask for SSH passwords and host keys in the terminal</td><td>See <a href="#ssh">SSH</a>.</td></tr>
     <tr><td>Offer to save an SSH password after I type one at a prompt</td><td>See <a href="#ssh">SSH</a>.</td></tr>
-    <tr><td>Log host traffic</td><td>Writes everything sent and received to <code>trace.log</code> in <a href="#files">the settings folder</a>, for diagnosing a host that misbehaves. Takes effect the next time the profile is opened.</td></tr>
+    <tr><td>Log host traffic</td><td>Writes everything sent and received to <code>trace.log</code> in <a href="#files">the settings folder</a>, for diagnosing a host that misbehaves. Each line says how many milliseconds after the start it happened, and lines marked <code>!</code> are control sequences the terminal ignored (a question the host asks and never gets an answer to shows up there). What you type is logged too, <strong>passwords included</strong>, so remove them before sharing the file. Takes effect the next time the profile is opened.</td></tr>
   </tbody>
 </table>
 
@@ -697,8 +700,8 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 <h2 id="limits">What is not included <a class="top" href="#">Top</a></h2>
 
 <ul>
-  <li><strong>Only VT mode.</strong> The ASCII emulations (WYSE, TVI, ADDS, SCO) and the VT525's colour features are out
-    of scope. The screen is white, green or amber on black, as on a real VT520.</li>
+  <li><strong>Only VT mode.</strong> The ASCII emulations (WYSE, TVI, ADDS, SCO) and the VT525's own colour features (its colour
+    tables and Set-Up colour menu) are out of scope. Without ANSI colours the screen is white, green or amber on black, as on a real VT520; with them, hosts can use the standard colours, the 256-colour palette and true colour.</li>
   <li><strong>Not done yet:</strong> multiple sessions on one connection, XON/XOFF flow control, the remaining 94-character
     DEC character sets, and a few Set-Up dialogs.</li>
   <li><strong>Linux and macOS</strong> are not currently supported (support for both is planned for the future), as described under <a href="#download">Download</a>.</li>

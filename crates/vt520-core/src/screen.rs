@@ -6,9 +6,25 @@
 /// switching (DECCOLM) is unaffected.
 pub const MAX_COLS: usize = 256;
 
-/// Visual character attributes (monochrome VT520).
+/// A foreground or background colour set by SGR (the VT520 itself is monochrome; this is the
+/// ANSI/xterm extension that hosts expect). `Indexed` is the xterm 256-colour palette: 0-7 the standard
+/// colours, 8-15 their bright forms, 16-231 a 6x6x6 cube and 232-255 a grey ramp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Attr(pub u8);
+pub enum Color {
+    /// The terminal's own colour (what it shows without any SGR colour).
+    #[default]
+    Default,
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+/// Visual character attributes: the monochrome flags plus an optional colour pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Attr {
+    pub flags: u8,
+    pub fg: Color,
+    pub bg: Color,
+}
 
 impl Attr {
     pub const BOLD: u8 = 1;
@@ -18,14 +34,14 @@ impl Attr {
     pub const INVISIBLE: u8 = 16;
 
     pub fn has(self, flag: u8) -> bool {
-        self.0 & flag != 0
+        self.flags & flag != 0
     }
 
     pub fn set(&mut self, flag: u8, on: bool) {
         if on {
-            self.0 |= flag;
+            self.flags |= flag;
         } else {
-            self.0 &= !flag;
+            self.flags &= !flag;
         }
     }
 }
@@ -73,6 +89,12 @@ pub struct Line {
 impl Line {
     pub fn blank() -> Self {
         Line { cells: vec![Cell::default(); MAX_COLS], attr: LineAttr::Single }
+    }
+
+    /// A blank line whose cells carry the background colour `bg` (background-colour erase).
+    pub fn blank_with(bg: Color) -> Self {
+        let cell = Cell { attr: Attr { bg, ..Attr::default() }, ..Cell::default() };
+        Line { cells: vec![cell; MAX_COLS], attr: LineAttr::Single }
     }
 }
 
