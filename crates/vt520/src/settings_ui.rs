@@ -61,7 +61,11 @@ pub fn setting_row(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, 
                 });
             });
             if narrowed && allowed.len() < s.choices.len() {
-                ui.small("VT100 and VT52 modes announce a VT100-family ID only.");
+                ui.small(if allowed.len() == 1 {
+                    "VT52 mode identifies itself as a VT52."
+                } else {
+                    "VT100 mode announces a VT100-family ID only."
+                });
             }
         }
         SettingKind::Text => {

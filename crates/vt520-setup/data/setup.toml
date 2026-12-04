@@ -488,7 +488,7 @@ label = "Terminal ID to host"
 kind = "enum"
 default = "VT520"
 host = ["DECTID"]
-choices = ["VT100", "VT101", "VT102", "VT220", "VT320", "VT420", "VT520"]
+choices = ["VT52", "VT100", "VT101", "VT102", "VT220", "VT320", "VT420", "VT520"]
 scope = "vt"
 
 [[setting]]

@@ -76,7 +76,7 @@ S7C1T/S8C1T, LS2/LS3 and the right-hand locking shifts, SS2/SS3, DECNKM and DECS
 designation of G2/G3 or any set but ASCII, the national sets and DEC Special Graphics. It also clears the
 eighth bit of received bytes (not in UTF-8 mode). Tests: `crates/vt520-core/tests/level_gating.rs`.
 
-Terminal ID to host and Emulation mode. The manual lets Set-Up hold any pair, but VT100 and VT52 mode offer only the VT100-family IDs (`Settings::terminal_ids_for_mode`), and choosing a mode sets that mode's highest ID (VT102 for VT100 and VT52, VT520 otherwise: `set_emulation_mode`). A file that pairs them wrongly still announces a VT102 (`effective_terminal_id`), and the core answers DA1 as at most a VT102 at level 1.
+Terminal ID to host and Emulation mode. The manual lets Set-Up hold any pair, but VT100 mode offers only the VT100-family IDs and VT52 mode only VT52 (`Settings::terminal_ids_for_mode`), and choosing a mode sets the highest ID of its class (VT52, VT102, or VT520: `set_emulation_mode`). A file that pairs them wrongly still announces the mode's own (`effective_terminal_id`), and the core answers DA1 as at most a VT102 at level 1.
 
 ANSI colour is an extension (the VT520 is monochrome; the manual has SGR 30-49 only for the VT525). The core always
 stores it: `Attr` is `{ flags, fg, bg }` with `Color::{Default, Indexed, Rgb}`, SGR 30-37, 40-47, 90-107, 39, 49, and
