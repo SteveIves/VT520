@@ -116,3 +116,12 @@ fn decscpp_needs_level_2() {
     let t = term(&format!("{L2_7BIT}\x1b[132$|"));
     assert_eq!(t.cols(), 132);
 }
+
+#[test]
+fn vt100_mode_never_claims_to_be_more_than_a_vt102() {
+    // The factory Terminal ID is VT520, but VT100 mode answers as a VT102.
+    let mut t = term(&format!("{L1}\x1b[c"));
+    assert_eq!(reply(&mut t), "\x1b[?6c");
+    let mut t = term(&format!("{L2_7BIT}\x1b[c"));
+    assert_eq!(reply(&mut t), "\x1b[?65;1;2;7;9;12;18;19;21;23;24;42;44;45;46c");
+}

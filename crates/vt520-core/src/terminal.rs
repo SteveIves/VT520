@@ -1558,7 +1558,9 @@ impl Core {
     // ---- reports ---------------------------------------------------------
 
     fn primary_da(&mut self) {
-        let body = match self.terminal_id {
+        // VT100 mode never claims to be more than a VT102, whatever ID was chosen before the level changed.
+        let id = if self.level == 1 { self.terminal_id.min(2) } else { self.terminal_id };
+        let body = match id {
             0 => "?1;2c",
             1 => "?1;0c",
             2 => "?6c",

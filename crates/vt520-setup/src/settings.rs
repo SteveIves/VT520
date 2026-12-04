@@ -191,6 +191,29 @@ impl Settings {
         std::fs::write(path, self.to_json(None))
     }
 
+    /// The Terminal IDs the chosen emulation mode can announce. The VT100 and VT52 modes are VT100 terminals, so they
+    /// offer only the VT100 family; announcing a VT520 there would promise features the mode does not have.
+    /// (The manual lets Set-Up hold any combination, but it is a contradiction nobody wants.)
+    pub fn terminal_ids_for_mode(emulation_mode: &str) -> &'static [&'static str] {
+        match emulation_mode {
+            "VT100" | "VT52" => &["VT100", "VT101", "VT102"],
+            _ => &["VT100", "VT101", "VT102", "VT220", "VT320", "VT420", "VT520"],
+        }
+    }
+
+    /// The Terminal ID to host that is in effect: the chosen one, unless the emulation mode cannot announce it, in
+    /// which case the VT102 (what VT100 mode is compatible with). The chosen one is kept, so going back to a VT500
+    /// mode brings it back.
+    pub fn effective_terminal_id(&self) -> &str {
+        let chosen = self.get_text("terminal_id_to_host").unwrap_or("VT520");
+        let allowed = Self::terminal_ids_for_mode(self.get_text("emulation_mode").unwrap_or("VT520"));
+        if allowed.contains(&chosen) {
+            chosen
+        } else {
+            "VT102"
+        }
+    }
+
     /// The core's view of these settings.
     pub fn terminal_config(&self) -> TerminalConfig {
         let b = |id: &str| self.get_bool(id).unwrap_or(false);
@@ -222,7 +245,7 @@ impl Settings {
             "VT52" => (1, true),
             _ => (5, false),
         };
-        c.terminal_id = match t("terminal_id_to_host") {
+        c.terminal_id = match self.effective_terminal_id() {
             "VT100" => 0,
             "VT101" => 1,
             "VT102" => 2,
@@ -395,6 +418,23 @@ mod tests {
         assert_eq!(cfg.print_full_page, d.print_full_page);
         assert_eq!(cfg.status_type, d.status_type);
         assert_eq!(cfg.autorepeat, d.autorepeat);
+    }
+
+    #[test]
+    fn vt100_mode_announces_only_a_vt100_family_id() {
+        let c = cat();
+        let mut s = Settings::factory(&c);
+        assert_eq!(s.effective_terminal_id(), "VT520");
+        s.set(&c, "terminal_id_to_host", "VT420").unwrap();
+        s.set(&c, "emulation_mode", "VT100").unwrap();
+        assert_eq!(s.effective_terminal_id(), "VT102", "VT420 cannot be announced from VT100 mode");
+        assert_eq!(s.terminal_config().terminal_id, 2);
+        s.set(&c, "terminal_id_to_host", "VT101").unwrap();
+        assert_eq!(s.effective_terminal_id(), "VT101", "a VT100-family choice is kept");
+        s.set(&c, "terminal_id_to_host", "VT420").unwrap();
+        s.set(&c, "emulation_mode", "VT520").unwrap();
+        assert_eq!(s.effective_terminal_id(), "VT420", "the choice comes back with the mode");
+        assert_eq!(Settings::terminal_ids_for_mode("VT52"), Settings::terminal_ids_for_mode("VT100"));
     }
 
     #[test]
