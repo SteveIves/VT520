@@ -265,6 +265,12 @@ impl Library {
         self.profiles.iter().find(|p| p.id == id)
     }
 
+    /// The profile a command line asks for: its id, or failing that its name (ignoring case).
+    pub fn find(&self, id_or_name: &str) -> Option<&Profile> {
+        let wanted = id_or_name.trim();
+        wanted.parse::<u64>().ok().and_then(|id| self.profile(id)).or_else(|| self.profiles.iter().find(|p| p.name.eq_ignore_ascii_case(wanted)))
+    }
+
     /// The profiles a first run starts with. On Windows two local shells, started so they give their own
     /// plain prompt, not one set up by Oh My Posh and the like: Command Prompt with `/D` (no AutoRun
     /// commands, which is how Clink is loaded) and PowerShell with `-NoProfile`. `powershell` is the program
@@ -742,5 +748,16 @@ mod tests {
         assert_eq!(lib.profiles[2].prefs.font_height, crate::prefs::MAX_FONT_HEIGHT, "out-of-range values are clamped");
         assert!(lib.load_profiles(&c, &factory, "{ nope").is_err());
         assert_eq!(lib.profiles.len(), 3, "an unreadable file leaves the profiles alone");
+    }
+
+    #[test]
+    fn a_profile_is_found_by_id_or_by_name() {
+        let mut lib = Library::new(Settings::factory(&Catalogue::load()), Prefs::default());
+        lib.add_starter_profiles(false, "");
+        let first = lib.profiles[0].clone();
+        assert_eq!(lib.find(&first.id.to_string()).map(|p| p.id), Some(first.id));
+        assert_eq!(lib.find(&first.name.to_uppercase()).map(|p| p.id), Some(first.id));
+        assert!(lib.find("no such profile").is_none());
+        assert!(lib.find("").is_none());
     }
 }

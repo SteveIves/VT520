@@ -76,6 +76,9 @@ pub struct State {
     pub window: Option<WindowState>,
     /// The id of the profile a connection was last started from.
     pub last_profile: Option<u64>,
+    /// The profiles connections were started from, the most recent first, for the Windows taskbar's
+    /// Jump List (see [`State::push_recent`]).
+    pub recent_profiles: Vec<u64>,
     /// A default WSL profile has been dealt with (added, or not wanted because there was one): it is not
     /// added again if it is deleted.
     pub wsl_profile_done: bool,
@@ -84,7 +87,18 @@ pub struct State {
     pub light_mode: Option<bool>,
 }
 
+/// How many recent profiles are kept.
+pub const MAX_RECENT_PROFILES: usize = 10;
+
 impl State {
+    /// Note that a connection was started from profile `id`: it goes to the front of the recent
+    /// profiles, wherever it was before, and the oldest fall off the end.
+    pub fn push_recent(&mut self, id: u64) {
+        self.recent_profiles.retain(|&r| r != id);
+        self.recent_profiles.insert(0, id);
+        self.recent_profiles.truncate(MAX_RECENT_PROFILES);
+    }
+
     /// What was saved, or nothing if there is no file or it cannot be read.
     pub fn load(path: &Path) -> State {
         std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
@@ -221,6 +235,21 @@ mod tests {
     }
 
     #[test]
+    fn recent_profiles_are_most_recent_first_without_repeats() {
+        let mut s = State::default();
+        for id in [1, 2, 3, 2] {
+            s.push_recent(id);
+        }
+        assert_eq!(s.recent_profiles, vec![2, 3, 1]);
+        for id in 10..30 {
+            s.push_recent(id);
+        }
+        assert_eq!(s.recent_profiles.len(), MAX_RECENT_PROFILES);
+        assert_eq!(s.recent_profiles[0], 29);
+        assert_eq!(State::load(Path::new("no-such-file.json")).recent_profiles, Vec::<u64>::new());
+    }
+
+    #[test]
     fn state_is_saved_and_bad_files_give_nothing() {
         let dir = std::env::temp_dir().join(format!("vt520-state-{}", std::process::id()));
         let path = dir.join("state.json");
@@ -228,6 +257,7 @@ mod tests {
         let state = State {
             window: Some(WindowState { x: 40.0, y: 60.0, width: 900.0, height: 640.0, scale: 1.25, maximized: true }),
             last_profile: Some(7),
+            recent_profiles: vec![7, 2],
             wsl_profile_done: true,
             light_mode: Some(true),
         };

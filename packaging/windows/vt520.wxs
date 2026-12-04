@@ -30,7 +30,10 @@
       </Component>
       <!-- The shortcut has its own component, keyed on a registry value under HKCU, as Windows Installer wants for a shortcut. -->
       <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
-        <Shortcut Id="StartMenuShortcut" Name="VT520" Description="VT520 terminal emulator" Target="[INSTALLFOLDER]vt520.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.ico" />
+        <Shortcut Id="StartMenuShortcut" Name="VT520" Description="VT520 terminal emulator" Target="[INSTALLFOLDER]vt520.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.ico">
+          <!-- Must equal APP_ID in crates/vt520/src/jumplist.rs, so a pinned shortcut and the running window share one Jump List. -->
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="SteveIves.VT520" />
+        </Shortcut>
         <RegistryValue Root="HKCU" Key="Software\SteveIves\vt520" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </ComponentGroup>

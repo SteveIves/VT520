@@ -104,6 +104,9 @@ pub struct App {
     /// A connection being opened on a background thread, started from the picker.
     pending: Option<Pending>,
     notice: Option<String>,
+    /// Start-up work still to do on the first frame: `Some` until then, holding the profile asked for on the
+    /// command line, if any.
+    startup: Option<Option<String>>,
     /// The About view is showing over the main area. Not remembered between runs.
     about: bool,
     // Window fitting.
@@ -118,7 +121,8 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> App {
+    /// `launch_profile` is a profile asked for on the command line (`--profile`), to connect at start-up.
+    pub fn new(cc: &eframe::CreationContext<'_>, launch_profile: Option<String>) -> App {
         winkeys::set_context(cc.egui_ctx.clone());
         let cat = Catalogue::load();
         let factory = Settings::factory(&cat);
@@ -215,6 +219,7 @@ impl App {
             offers: Vec::new(),
             pending: None,
             notice,
+            startup: Some(launch_profile),
             about: false,
             chrome: Vec2::new(16.0, 90.0),
             last_win: (0, 0),
@@ -477,6 +482,28 @@ impl App {
         };
     }
 
+    /// Give the taskbar's Jump List the recent profiles that still exist.
+    fn refresh_jump_list(&self) {
+        let recent: Vec<(u64, String)> = self.state.recent_profiles.iter().filter_map(|&id| self.lib.profile(id)).map(|p| (p.id, p.name.clone())).collect();
+        crate::jumplist::update(recent);
+    }
+
+    /// The first frame: connect the profile asked for on the command line, and bring the Jump List up
+    /// to date (a profile may have been deleted since it was last made).
+    fn start_up(&mut self, ctx: &egui::Context) {
+        let Some(wanted) = self.startup.take() else { return };
+        self.refresh_jump_list();
+        let Some(wanted) = wanted else { return };
+        match self.lib.find(&wanted).map(|p| p.id) {
+            Some(id) => {
+                self.pages.selected = Some(id);
+                self.picker = Some(Picker { selected: Some(id), error: None });
+                self.connect_profile(ctx, id);
+            }
+            None => self.notice = Some(format!("profile not found: {wanted}")),
+        }
+    }
+
     fn save_state(&self) {
         let _ = self.state.save(&self.state_path);
     }
@@ -489,8 +516,10 @@ impl App {
         // The profile used last is the one to pick next time.
         if self.state.last_profile != Some(id) {
             self.state.last_profile = Some(id);
-            self.save_state();
         }
+        self.state.push_recent(id);
+        self.save_state();
+        self.refresh_jump_list();
         self.pages.selected = Some(id);
         let Some(p) = self.lib.profile(id) else { return };
         match p.endpoint.target(&p.setup) {
@@ -929,6 +958,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.track_window(&ctx);
+        self.start_up(&ctx);
         if self.wsl.poll() {
             self.add_default_wsl_profile();
         }

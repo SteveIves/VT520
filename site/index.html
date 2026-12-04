@@ -106,6 +106,7 @@
         <li><a href="#profiles-list">The Profiles list</a></li>
         <li><a href="#profiles-new">Making a profile</a></li>
         <li><a href="#profiles-defaults">Defaults for new profiles</a></li>
+        <li><a href="#profiles-jumplist">Recent profiles on the Windows taskbar</a></li>
       </ol>
     </li>
     <li><a href="#connecting">Connecting</a></li>
@@ -391,6 +392,18 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
   (the font, say, or the screen colour). Changing the defaults does not change profiles that already exist.
 </p>
 
+
+<h3 id="profiles-jumplist">Recent profiles on the Windows taskbar</h3>
+<p>
+  On Windows, right-click VT520's button on the taskbar (or its Start menu entry) to see a <strong>Recent profiles</strong>
+  list: the last ten profiles you connected, the most recent first. Choosing one opens a new VT520 window and connects
+  that profile, just as <strong>Connect</strong> does. A profile you have deleted is dropped from the list.
+  To take an entry off the list, right-click it and choose <strong>Remove from this list</strong>.
+</p>
+<p>
+  The same thing works from any shortcut or command line: <code>vt520.exe --profile &lt;name or id&gt;</code>. If there is
+  no such profile, VT520 says so and shows the Profiles list.
+</p>
 
 <h2 id="connecting">Connecting <a class="top" href="#">Top</a></h2>
 
