@@ -128,7 +128,7 @@ fn vt100_mode_never_claims_to_be_more_than_a_vt102() {
 
 #[test]
 fn ignored_sequences_are_recorded_for_the_trace_only_when_asked() {
-    // Queries the manual defines but the terminal does not answer: DECRQDE, DECRQTSR, DECRQPKFM, DECRQKT.
+    // Queries the manual defines but the terminal does not answer: DECRQTSR, DECRQPKFM, DECRQKT.
     let input = b"\x1b[\"v\x1b[1$u\x1b[+x\x1b[5,u\x1b[1m\x1b[c\x1b[?7$p";
     let mut t = Terminal::new();
     t.feed(input);
@@ -136,6 +136,16 @@ fn ignored_sequences_are_recorded_for_the_trace_only_when_asked() {
     t.set_record_unhandled(true);
     t.feed(input);
     let seen: Vec<String> = t.take_unhandled().iter().map(|s| String::from_utf8_lossy(s).into_owned()).collect();
-    assert_eq!(seen, ["\x1b[\"v", "\x1b[1$u", "\x1b[+x", "\x1b[5,u"], "answered and handled sequences are not listed");
+    assert_eq!(seen, ["\x1b[1$u", "\x1b[+x", "\x1b[5,u"], "answered and handled sequences are not listed");
     assert!(t.take_unhandled().is_empty(), "taking them empties the list");
+}
+
+#[test]
+fn decrqde_reports_the_displayed_extent() {
+    // OpenVMS asks right after login and stalls for seconds if nothing answers.
+    let mut t = term("[\"v");
+    assert_eq!(reply(&mut t), "[24;80;1;1;1\"w");
+    let mut t = term(&format!("{L2_7BIT}[\"v"));
+    assert_eq!(reply(&mut t), "[24;80;1;1;1\"w");
+    assert_eq!(reply(&mut term(&format!("{L1}[\"v"))), "", "VT100 mode has no such query");
 }

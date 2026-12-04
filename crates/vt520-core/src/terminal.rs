@@ -2779,6 +2779,15 @@ impl Perform for Core {
                 1 => self.protect = true,
                 _ => {}
             },
+            (None, [b'"'], b'v') if self.level >= 2 => {
+                // DECRQDE: report the displayed extent as DECRPDE (lines, columns, left column, top line, page).
+                // The whole page is always displayed, so the extent is the page and the corner is 1,1. OpenVMS asks
+                // this after login and waits several seconds for the answer if there is none.
+                // TODO(verify): the manual lists DECRQDE for level 4 and above; answering from level 2 is deliberate,
+                // since VMS asks again after it has selected VT200 mode.
+                let body = format!("{};{};1;1;{}\"w", self.rows, self.cols, self.cur_page + 1);
+                self.send_csi(&body);
+            }
             (None, [b'"'], b'p') => {
                 let level = p.get0(0);
                 if (61..=65).contains(&level) {
