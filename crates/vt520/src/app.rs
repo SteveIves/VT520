@@ -113,6 +113,7 @@ pub struct App {
     last_win: (usize, usize),
     last_grid: (usize, usize),
     last_cell: (usize, usize),
+    last_sessions: usize,
     last_active: usize,
 }
 
@@ -219,6 +220,7 @@ impl App {
             last_win: (0, 0),
             last_grid: (0, 0),
             last_cell: (0, 0),
+            last_sessions: 0,
             last_active: 0,
         }
     }
@@ -603,7 +605,7 @@ impl App {
         let (cell, mag) = match bdf {
             None => {
                 let c = if change {
-                    layout::builtin_cell(prefs.font_height)
+                    layout::builtin_cell(layout::physical(prefs.font_height, ppp))
                 } else {
                     layout::fit_builtin_cell(avail_px.x, avail_px.y, cols, rows)
                 };
@@ -611,7 +613,7 @@ impl App {
             }
             Some(f) => {
                 let c = (f.cell_w, f.cell_h);
-                (c, if change { prefs.bdf_scale } else { layout::fit_int_scale(avail_px.x, avail_px.y, c, cols, rows) })
+                (c, if change { layout::physical(prefs.bdf_scale, ppp) } else { layout::fit_int_scale(avail_px.x, avail_px.y, c, cols, rows) })
             }
         };
         if bdf.is_none() && ((self.atlas.cell_w, self.atlas.cell_h) != cell || self.atlas_dirty) {
@@ -625,8 +627,11 @@ impl App {
         }
         let drawn = (cell.0 * mag, cell.1 * mag);
 
-        if self.active != self.last_active || drawn != self.last_cell {
+        // A new tab starts at the terminal's own size, so it is fitted to the window like a changed one;
+        // otherwise the window would follow it down to 80x24.
+        if self.active != self.last_active || drawn != self.last_cell || self.sessions.len() != self.last_sessions {
             self.last_active = self.active;
+            self.last_sessions = self.sessions.len();
             self.last_cell = drawn;
             self.last_win = (0, 0);
         }
@@ -655,6 +660,9 @@ impl App {
         let avail = ui.available_size();
         self.chrome = ctx.content_rect().size() - avail;
         if self.sessions.is_empty() {
+            // Whatever tab comes next starts at the terminal's own size and must be fitted to the window.
+            self.last_sessions = 0;
+            self.last_cell = (0, 0);
             return;
         }
         let mag = self.fit(&ctx, avail);
@@ -1061,6 +1069,12 @@ impl eframe::App for App {
         if self.sessions.is_empty() && self.had_sessions {
             self.view = View::Profiles;
             self.pages.page = Page::List;
+        }
+        if self.sessions.is_empty() {
+            // The next tab starts at the terminal's own size and must be fitted to the window, not
+            // taken for one that was already fitted.
+            self.last_sessions = 0;
+            self.last_cell = (0, 0);
         }
         self.had_sessions = !self.sessions.is_empty();
 

@@ -2622,8 +2622,12 @@ impl Perform for Core {
             }
             (None, [], b't') => {
                 let want = usize::from(p.get0(0));
-                let rows = SLPP_VALUES.iter().copied().find(|&v| v >= want).unwrap_or(72);
-                self.set_rows(rows);
+                // Below 24 this is not DECSLPP but a window operation of other terminals (ConPTY
+                // sends `CSI 8 ; rows ; cols t` when it resizes), which a VT520 ignores.
+                if want >= 24 {
+                    let rows = SLPP_VALUES.iter().copied().find(|&v| v >= want).unwrap_or(72);
+                    self.set_rows(rows);
+                }
             }
             (Some(b'?'), [], b'W') if p.get0(0) == 5 => self.default_tabs(),
             (None, [b'$'], b'x') if self.level >= 4 => self.fill_rect(p),

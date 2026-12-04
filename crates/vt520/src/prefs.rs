@@ -43,7 +43,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { resize: ResizeMode::default(), colors: "white".into(), font_height: 20, bdf_scale: 1, trace: false, font_file: String::new(), utf8: true, close_on_disconnect: false, ssh_prompts_in_terminal: false, offer_to_save_password: true }
+        Prefs { resize: ResizeMode::default(), colors: "white".into(), font_height: 16, bdf_scale: 1, trace: false, font_file: String::new(), utf8: true, close_on_disconnect: false, ssh_prompts_in_terminal: false, offer_to_save_password: true }
     }
 }
 
