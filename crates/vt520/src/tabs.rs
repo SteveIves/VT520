@@ -105,7 +105,7 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, enabled: bool, closable: bo
 /// The light/dark switch: a small sun while the UI is dark (click for light) and a moon while it is
 /// light (click for dark), drawn with shapes so it does not depend on the font having the symbols.
 pub fn theme_button(ui: &mut Ui, light: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::CLICK);
     let response = response.on_hover_text(if light { "Switch to dark mode" } else { "Switch to light mode" });
     let v = ui.style().interact(&response);
     if response.hovered() {
@@ -131,7 +131,7 @@ pub fn theme_button(ui: &mut Ui, light: bool) -> egui::Response {
 /// The About button: an "i" in a circle, drawn with shapes like the light/dark switch. It looks
 /// pressed while the About view is showing.
 pub fn about_button(ui: &mut Ui, showing: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::CLICK);
     let response = response.on_hover_text("About VT520");
     let v = ui.style().interact(&response);
     if response.hovered() || showing {

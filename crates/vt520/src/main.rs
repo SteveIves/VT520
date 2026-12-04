@@ -6,6 +6,7 @@ mod app;
 mod dialog;
 mod font;
 mod input;
+mod jumplist;
 mod keytap;
 mod layout;
 mod prefs;
@@ -16,6 +17,7 @@ mod secrets;
 mod selection;
 mod session;
 mod settings_ui;
+mod single_instance;
 mod ssh;
 mod ssh_config;
 mod state;
@@ -92,6 +94,21 @@ fn detach_from_shell() {
     }
 }
 
+/// The profile asked for with `--profile <id or name>` (or `--profile=<id or name>`), which the app
+/// connects as soon as it has started. The Windows taskbar's Jump List starts the app this way.
+fn profile_argument(args: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut args = args.into_iter();
+    while let Some(a) = args.next() {
+        if a == "--profile" {
+            return args.next();
+        }
+        if let Some(v) = a.strip_prefix("--profile=") {
+            return Some(v.to_string());
+        }
+    }
+    None
+}
+
 fn main() -> eframe::Result {
     #[cfg(windows)]
     use_parent_console();
@@ -101,6 +118,13 @@ fn main() -> eframe::Result {
     }
     #[cfg(unix)]
     detach_from_shell();
+    // With the option on, a launch while the app is already running goes to that window instead.
+    let launch_profile = profile_argument(std::env::args().skip(1));
+    if state::State::load(&app::config_dir().join("state.json")).single_instance && single_instance::forward(&app::config_dir(), launch_profile.as_deref()) {
+        return Ok(());
+    }
+    // One identity for the taskbar button, the Jump List and the shortcut it was pinned from.
+    jumplist::init();
     // The same picture as the one embedded in the Windows executable, so the window, taskbar and
     // title bar agree with Explorer (and other systems, which cannot embed it, get it too).
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("the icon is a PNG");
@@ -121,7 +145,7 @@ fn main() -> eframe::Result {
     {
         options.event_loop_builder = Some(Box::new(|b| winkeys::install(b)));
     }
-    let creator: eframe::AppCreator<'_> = Box::new(|cc| Ok(Box::new(app::App::new(cc))));
+    let creator: eframe::AppCreator<'_> = Box::new(move |cc| Ok(Box::new(app::App::new(cc, launch_profile))));
     // Elsewhere there is no message hook, so the app runs on our own event loop with a key tap on it.
     #[cfg(not(windows))]
     {
@@ -135,6 +159,15 @@ fn main() -> eframe::Result {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_profile_argument_is_found_in_either_form() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(super::profile_argument(args(&["--profile", "42"])), Some("42".into()));
+        assert_eq!(super::profile_argument(args(&["--foreground", "--profile=My host"])), Some("My host".into()));
+        assert_eq!(super::profile_argument(args(&["--profile"])), None);
+        assert_eq!(super::profile_argument(args(&["--foreground"])), None);
+    }
+
     #[test]
     fn the_version_is_major_minor_build() {
         let parts: Vec<u32> = super::VERSION.split('.').map(|p| p.parse().expect("a number")).collect();

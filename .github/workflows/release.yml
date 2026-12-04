@@ -5,6 +5,7 @@ name: Release
 # Cargo.toml and this run's number as the build number, and the release tag (v0.9.57) is made by the
 # last job, only when everything has been built and tested. With dry_run ticked (or run from a branch
 # other than master) the packages are built and tested and attached to the run, and nothing is published.
+# The platforms input chooses what is built: all (the default), windows, linux or macos.
 # See docs/RELEASING.md.
 
 on:
@@ -14,6 +15,15 @@ on:
         description: Build and test the packages, but do not publish a release
         type: boolean
         default: false
+      platforms:
+        description: Which platform to build the packages for
+        type: choice
+        options:
+          - all
+          - windows
+          - linux
+          - macos
+        default: all
 
 permissions:
   contents: read
@@ -31,12 +41,16 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
+      windows: ${{ steps.v.outputs.windows }}
+      linux: ${{ steps.v.outputs.linux }}
+      macos: ${{ steps.v.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
       - name: Work out the version
         id: v
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          PLATFORMS: ${{ inputs.platforms }}
         run: |
           major_minor=$(sed -n 's/^version = "\([0-9][0-9]*\.[0-9][0-9]*\)\.[0-9][0-9]*"$/\1/p' Cargo.toml | head -n 1)
           if [ -z "$major_minor" ]; then
@@ -56,15 +70,34 @@ jobs:
             publish=false
             echo "::notice::Not run from master, so this is a dry run: nothing will be published."
           fi
+          # Which platforms to build. Nothing chosen (a run that did not say) means all of them.
+          case "${PLATFORMS:-all}" in
+            all | windows | linux | macos) ;;
+            *)
+              echo "::error::unknown platform '$PLATFORMS': use all, windows, linux or macos"
+              exit 1
+              ;;
+          esac
+          for p in windows linux macos; do
+            if [ "${PLATFORMS:-all}" = all ] || [ "${PLATFORMS:-all}" = "$p" ]; then
+              echo "$p=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$p=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "Version $version, publish: $publish" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version $version, publish: $publish, platforms: ${PLATFORMS:-all}" >> "$GITHUB_STEP_SUMMARY"
 
   tests:
+    # Only the platform being released is tested (esctest, which checks the core, always runs).
     uses: ./.github/workflows/ci.yml
+    with:
+      platforms: ${{ inputs.platforms }}
 
   windows:
     needs: check
+    if: needs.check.outputs.windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -125,6 +158,7 @@ jobs:
     # (2.35) and anything newer run it too. The packages are made in the next job, because cargo-deb needs
     # dpkg-shlibdeps (Debian tools) and the install tests need Docker, which a container job does not have.
     needs: check
+    if: needs.check.outputs.linux == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -161,6 +195,7 @@ jobs:
 
   linux:
     needs: [check, linux-build]
+    if: needs.check.outputs.linux == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -218,6 +253,7 @@ jobs:
     # Best effort: never run on real Apple hardware by the maintainer. This only shows that it builds
     # and starts.
     needs: check
+    if: needs.check.outputs.macos == 'true'
     runs-on: macos-latest
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -253,7 +289,13 @@ jobs:
 
   publish:
     needs: [check, tests, windows, linux, macos]
-    if: needs.check.outputs.publish == 'true'
+    # A job for a platform that was not chosen is skipped, which is fine; one that was chosen must have
+    # succeeded. (always() is needed because a skipped job would otherwise skip this one too.)
+    if: >-
+      ${{ always() && needs.check.outputs.publish == 'true' && needs.tests.result == 'success'
+      && (needs.check.outputs.windows != 'true' || needs.windows.result == 'success')
+      && (needs.check.outputs.linux != 'true' || needs.linux.result == 'success')
+      && (needs.check.outputs.macos != 'true' || needs.macos.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -419,6 +419,17 @@ impl App {
             }
             ui.label("Defaults for new profiles:");
         });
+        // An option for the whole app, not for a profile.
+        let mut single = self.state.single_instance;
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut single, "Launch all connections in a single window").on_hover_text(
+                "When on, starting VT520 again (such as from the taskbar's Jump List) connects in a new tab of the window already open, instead of opening another window. Takes effect the next time VT520 starts.",
+            );
+        });
+        if single != self.state.single_instance {
+            self.state.single_instance = single;
+            self.save_state();
+        }
         self.pages.selected = selected;
         let ctx = ui.ctx().clone();
         match action {
@@ -598,6 +609,7 @@ impl App {
                     }
                     let info = PrefsInfo {
                         has_user_font: user_font.is_some(),
+                        pixels_per_point: ui.ctx().pixels_per_point(),
                         font_error: pages.font_check.1.clone(),
                         trace_path: config_dir().join("trace.log").display().to_string(),
                         font_note: match user_font {

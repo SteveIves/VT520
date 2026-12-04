@@ -106,6 +106,7 @@
         <li><a href="#profiles-list">The Profiles list</a></li>
         <li><a href="#profiles-new">Making a profile</a></li>
         <li><a href="#profiles-defaults">Defaults for new profiles</a></li>
+        <li><a href="#profiles-jumplist">Recent profiles on the Windows taskbar</a></li>
       </ol>
     </li>
     <li><a href="#connecting">Connecting</a></li>
@@ -392,6 +393,26 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
 </p>
 
 
+<h3 id="profiles-jumplist">Recent profiles on the Windows taskbar</h3>
+<p>
+  On Windows, right-click VT520's button on the taskbar (or its Start menu entry) to see a <strong>Recent profiles</strong>
+  list: the last ten profiles you connected, the most recent first. Choosing one connects that profile in a new tab of the running window (or opens a new VT520 window if
+  <em>Launch all connections in a single window</em> is off or VT520 is not running), just as <strong>Connect</strong> does. A profile you have deleted is dropped from the list.
+  To take an entry off the list, right-click it and choose <strong>Remove from this list</strong>.
+</p>
+<p>
+  The <strong>Launch all connections in a single window</strong> checkbox at the bottom of the Profiles list, on by
+  default, applies to the whole app rather than to any one profile. While it is on, starting VT520 again (from a Jump
+  List entry, a shortcut or <code>vt520.exe --profile &lt;name or id&gt;</code>) connects that profile in a new tab of the
+  window that is already open and brings it forward; with no profile it just brings the window forward. If a pop-up is
+  open the request waits until it is closed. Turn it off to get a new window for every launch. It takes effect the next
+  time VT520 starts.
+</p>
+<p>
+  The same thing works from any shortcut or command line: <code>vt520.exe --profile &lt;name or id&gt;</code>. If there is
+  no such profile, VT520 says so and shows the Profiles list.
+</p>
+
 <h2 id="connecting">Connecting <a class="top" href="#">Top</a></h2>
 
 <p>
@@ -603,7 +624,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
 <table>
   <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td>When the window is resized</td><td><strong>Change the number of rows and columns</strong> (the default) keeps the font size and gives the terminal more or fewer rows and columns, as PuTTY does; the host is told the new size. <strong>Scale the font to fill the window</strong> keeps the screen at its size and grows or shrinks the font instead. In the first case you can also choose the font height in pixels (or, if you have put a BDF font in place, its magnification, from 1 to 6).</td></tr>
+    <tr><td>When the window is resized</td><td><strong>Change the number of rows and columns</strong> (the default) keeps the font size and gives the terminal more or fewer rows and columns, as PuTTY does; the host is told the new size. <strong>Scale the font to fill the window</strong> keeps the screen at its size and grows or shrinks the font instead. In the first case you can also choose the font height (or, if you have put a BDF font in place, its magnification, from 1 to 6). These sizes are for a display at 100% scaling and are multiplied by the Windows display scaling, so a height of 16 is 32 pixels tall on a display set to 200%.</td></tr>
     <tr><td>Screen colour</td><td><strong>white</strong>, <strong>green</strong> or <strong>amber</strong>.</td></tr>
     <tr><td>Scroll-back, lines kept</td><td>How many lines of earlier output to keep so you can scroll back through them. 10,000 by default; the most is 100,000, and 0 turns scroll-back off. See <a href="#scrollback">Scrolling back</a>.</td></tr>
     <tr><td>TrueType file</td><td>Draw the screen with a monospace TrueType or OpenType font of your choice, such as a Nerd Font for shell prompts, instead of the built-in VT520 font. Type its file name, or leave it empty for the built-in font. Windows keeps fonts you installed for yourself in <code>%LOCALAPPDATA%\Microsoft\Windows\Fonts</code>. A BDF bitmap font can also be used: put it at <code>font.bdf</code> in <a href="#files">the settings folder</a>.</td></tr>
@@ -689,7 +710,7 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
 </p>
 <p>
   More detail on the keyboard and its limits is in the project's
-  <a href="https://github.com/SteveIves/VT520/blob/master/docs/KEYBOARD.md">keyboard notes</a>.
+  <a href="keyboard.html">keyboard notes</a>.
 </p>
 
 
@@ -706,7 +727,8 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
     <tr><td><code>profiles.json</code></td><td>The saved profiles, each with the Set-Up values that differ from the factory settings and its Preferences. Passwords are not in it; they are in the system credential store.</td></tr>
     <tr><td><code>default-settings.json</code></td><td>The Set-Up that new profiles start from.</td></tr>
     <tr><td><code>default-preferences.json</code></td><td>The Preferences that new profiles start from.</td></tr>
-    <tr><td><code>state.json</code></td><td>Not a setting: where the window was, its size, whether it was maximised, the theme, and the profile used last.</td></tr>
+    <tr><td><code>state.json</code></td><td>Where the window was, its size, whether it was maximised, the theme, the profile used last, and whether to launch all connections in a single window.</td></tr>
+    <tr><td><code>instance.json</code></td><td>Written while VT520 is running, so that a second launch can find it (see <em>Launch all connections in a single window</em>). Safe to delete.</td></tr>
     <tr><td><code>trace.log</code></td><td>Host traffic, only if you turned on <em>Log host traffic</em>.</td></tr>
     <tr><td><code>font.bdf</code></td><td>Optional: a BDF bitmap font to use instead of the built-in one.</td></tr>
   </tbody>
@@ -772,7 +794,9 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
 <footer>
   <p>
     &copy; 2026 Steve Ives. VT520 Emulator is released under the
-    <a href="https://github.com/SteveIves/VT520/blob/master/LICENSE.md">BSD 2-Clause License</a>.
+    <a href="license.html">BSD 2-Clause License</a>.
+    VT520 collects no information about you: see the
+    <a href="privacy.html">privacy policy</a>.
   </p>
 </footer>
 

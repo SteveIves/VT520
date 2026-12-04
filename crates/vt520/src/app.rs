@@ -14,6 +14,7 @@ use crate::render::{self, Atlas, Colors, PaintOptions};
 use crate::scrollbar;
 use crate::selection::{self, Selection};
 use crate::session::Session;
+use crate::single_instance::{self, Request};
 use crate::ssh::{Interaction, Question, QuestionKind};
 use crate::state::{State, WindowState};
 use crate::tabs;
@@ -21,7 +22,7 @@ use crate::winkeys;
 use crate::transport::{Connection, Target};
 use profile_pages::{EditTarget, Page, PageState, PasswordOffer, Picker, Section};
 use eframe::egui::{self, Pos2, Rect, Sense, Vec2};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -33,10 +34,10 @@ use vt520_setup::Catalogue;
 /// The VT520's character cell, which the built-in font is drawn at by default.
 const DEFAULT_CELL: (usize, usize) = (10, 20);
 
+/// `%APPDATA%` on Windows, `~/.config` elsewhere (as the README and the user guide say).
 fn config_base() -> PathBuf {
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -107,6 +108,13 @@ pub struct App {
     /// A connection being opened on a background thread, started from the picker.
     pending: Option<Pending>,
     notice: Option<String>,
+    /// Start-up work still to do on the first frame: `Some` until then, holding the profile asked for on the
+    /// command line, if any.
+    startup: Option<Option<String>>,
+    /// Launches handed over by later copies of the app (see `single_instance`), when listening for them.
+    requests: Option<Receiver<Request>>,
+    /// Requests waiting for a pop-up to close.
+    queued: VecDeque<Request>,
     /// The About view is showing over the main area. Not remembered between runs.
     about: bool,
     // Window fitting.
@@ -116,11 +124,21 @@ pub struct App {
     last_win: (usize, usize),
     last_grid: (usize, usize),
     last_cell: (usize, usize),
+    last_sessions: usize,
     last_active: usize,
 }
 
+impl Drop for App {
+    fn drop(&mut self) {
+        if self.requests.is_some() {
+            single_instance::stop(&config_dir());
+        }
+    }
+}
+
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> App {
+    /// `launch_profile` is a profile asked for on the command line (`--profile`), to connect at start-up.
+    pub fn new(cc: &eframe::CreationContext<'_>, launch_profile: Option<String>) -> App {
         winkeys::set_context(cc.egui_ctx.clone());
         let cat = Catalogue::load();
         let factory = Settings::factory(&cat);
@@ -173,6 +191,10 @@ impl App {
         }
         let state_path = dir.join("state.json");
         let state = State::load(&state_path);
+        let requests = state.single_instance.then(|| {
+            let ctx = cc.egui_ctx.clone();
+            single_instance::listen(&dir, move || ctx.request_repaint())
+        }).flatten();
         let last_profile = state.last_profile.filter(|&id| lib.profile(id).is_some());
         let user_font = load_user_font(&dir, &mut notice);
         let wanted = wanted_characters();
@@ -218,11 +240,15 @@ impl App {
             offers: Vec::new(),
             pending: None,
             notice,
+            startup: Some(launch_profile),
+            requests,
+            queued: VecDeque::new(),
             about: false,
             chrome: Vec2::new(16.0, 90.0),
             last_win: (0, 0),
             last_grid: (0, 0),
             last_cell: (0, 0),
+            last_sessions: 0,
             last_active: 0,
         }
     }
@@ -417,6 +443,13 @@ impl App {
     fn handle_input(&mut self, ctx: &egui::Context) {
         // PF1-PF4, Alt+F3..F10 and the Num Lock lock-in are for a connected terminal with the
         // keyboard only: anywhere else those keys keep their Windows meanings.
+        // Tab and the arrow keys are for the host (shell completion, say). On the terminal view egui must not
+        // keep focus on a tab button, where the next Enter would "click" it and leave for the Profiles list.
+        if self.view == View::Terminal && !self.modal_open() {
+            if let Some(id) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(id));
+            }
+        }
         let terminal_has_keys = ctx.input(|i| i.focused)
             && self.view == View::Terminal
             && !self.modal_open()
@@ -498,6 +531,54 @@ impl App {
         };
     }
 
+    /// Give the taskbar's Jump List the recent profiles that still exist.
+    fn refresh_jump_list(&self) {
+        let recent: Vec<(u64, String)> = self.state.recent_profiles.iter().filter_map(|&id| self.lib.profile(id)).map(|p| (p.id, p.name.clone())).collect();
+        crate::jumplist::update(recent);
+    }
+
+    /// The first frame: connect the profile asked for on the command line, and bring the Jump List up
+    /// to date (a profile may have been deleted since it was last made).
+    fn start_up(&mut self, ctx: &egui::Context) {
+        let Some(wanted) = self.startup.take() else { return };
+        self.refresh_jump_list();
+        let Some(wanted) = wanted else { return };
+        match self.lib.find(&wanted).map(|p| p.id) {
+            Some(id) => {
+                self.pages.selected = Some(id);
+                self.picker = Some(Picker { selected: Some(id), error: None });
+                self.connect_profile(ctx, id);
+            }
+            None => self.notice = Some(format!("profile not found: {wanted}")),
+        }
+    }
+
+    /// Launches from other copies of the app: bring this window forward, and connect the profile they
+    /// named in a new tab. Held back while a pop-up is open, so it is not answered under the user's hands.
+    fn handle_requests(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.requests {
+            self.queued.extend(rx.try_iter());
+        }
+        if self.queued.is_empty() || self.modal_open() || self.startup.is_some() {
+            return;
+        }
+        while let Some(req) = self.queued.pop_front() {
+            if let Some(wanted) = req.profile {
+                match self.lib.find(&wanted).map(|p| p.id) {
+                    Some(id) => self.connect_profile(ctx, id),
+                    None => self.notice = Some(format!("profile not found: {wanted}")),
+                }
+            }
+            // Connecting may have opened a pop-up: the rest wait for it.
+            if self.modal_open() {
+                break;
+            }
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
     fn save_state(&self) {
         let _ = self.state.save(&self.state_path);
     }
@@ -510,8 +591,10 @@ impl App {
         // The profile used last is the one to pick next time.
         if self.state.last_profile != Some(id) {
             self.state.last_profile = Some(id);
-            self.save_state();
         }
+        self.state.push_recent(id);
+        self.save_state();
+        self.refresh_jump_list();
         self.pages.selected = Some(id);
         let Some(p) = self.lib.profile(id) else { return };
         match p.endpoint.target(&p.setup) {
@@ -626,7 +709,7 @@ impl App {
         let (cell, mag) = match bdf {
             None => {
                 let c = if change {
-                    layout::builtin_cell(prefs.font_height)
+                    layout::builtin_cell(layout::physical(prefs.font_height, ppp))
                 } else {
                     layout::fit_builtin_cell(avail_px.x, avail_px.y, cols, rows)
                 };
@@ -634,7 +717,7 @@ impl App {
             }
             Some(f) => {
                 let c = (f.cell_w, f.cell_h);
-                (c, if change { prefs.bdf_scale } else { layout::fit_int_scale(avail_px.x, avail_px.y, c, cols, rows) })
+                (c, if change { layout::physical(prefs.bdf_scale, ppp) } else { layout::fit_int_scale(avail_px.x, avail_px.y, c, cols, rows) })
             }
         };
         if bdf.is_none() && ((self.atlas.cell_w, self.atlas.cell_h) != cell || self.atlas_dirty) {
@@ -648,8 +731,11 @@ impl App {
         }
         let drawn = (cell.0 * mag, cell.1 * mag);
 
-        if self.active != self.last_active || drawn != self.last_cell {
+        // A new tab starts at the terminal's own size, so it is fitted to the window like a changed one;
+        // otherwise the window would follow it down to 80x24.
+        if self.active != self.last_active || drawn != self.last_cell || self.sessions.len() != self.last_sessions {
             self.last_active = self.active;
+            self.last_sessions = self.sessions.len();
             self.last_cell = drawn;
             self.last_win = (0, 0);
         }
@@ -716,6 +802,9 @@ impl App {
         // The window adds the scroll bar's strip to everything else around the screen.
         self.chrome = ctx.content_rect().size() - full + Vec2::new(scrollbar::WIDTH, 0.0);
         if self.sessions.is_empty() {
+            // Whatever tab comes next starts at the terminal's own size and must be fitted to the window.
+            self.last_sessions = 0;
+            self.last_cell = (0, 0);
             return;
         }
         let avail = Vec2::new((full.x - scrollbar::WIDTH).max(1.0), full.y);
@@ -1013,6 +1102,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.track_window(&ctx);
+        self.start_up(&ctx);
+        self.handle_requests(&ctx);
         if self.wsl.poll() {
             self.add_default_wsl_profile();
         }
@@ -1154,6 +1245,12 @@ impl eframe::App for App {
         if self.sessions.is_empty() && self.had_sessions {
             self.view = View::Profiles;
             self.pages.page = Page::List;
+        }
+        if self.sessions.is_empty() {
+            // The next tab starts at the terminal's own size and must be fitted to the window, not
+            // taken for one that was already fitted.
+            self.last_sessions = 0;
+            self.last_cell = (0, 0);
         }
         self.had_sessions = !self.sessions.is_empty();
 

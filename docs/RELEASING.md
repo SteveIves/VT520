@@ -23,6 +23,15 @@ Open the repository's **Actions** tab, choose **Release**, and press **Run workf
    `packaging/release-notes-header.md` (what to expect from unsigned packages) followed by GitHub's
    generated list of changes.
 
+### Choosing the platforms
+
+The **platforms** input is `all` (the default, and what a run that does not say gets), `windows`, `linux` or
+`macos` (`gh workflow run release.yml -f platforms=windows`). Only that platform's packages are built and tested.
+The unit tests (`ci.yml`) run only on that platform's system, and the esctest conformance run, which checks the
+terminal core, always runs. A release made for one platform has only that platform's packages and
+`SHA256SUMS` covers just those; it is still a normal pre-release with its own tag. Combine it with **dry_run**
+to try one platform's packaging without publishing.
+
 ### Dry run
 
 Tick **dry_run** (`gh workflow run release.yml -f dry_run=true`) to do steps 1 to 3 and stop: the packages

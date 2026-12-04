@@ -13,6 +13,11 @@ and can be run by hand from the Actions tab.
 Actions** (or run `gh api -X POST repos/SteveIves/VT520/pages -f build_type=workflow`). Until that is done the
 workflow's deploy step fails.
 
+The privacy policy, the license and the keyboard notes are not second copies: `.github/scripts/make-site-pages.py`
+makes `site/privacy.html` from `PRIVACY.md`, `site/license.html` from `LICENSE.md` and `site/keyboard.html` from
+`docs/KEYBOARD.md` (with the guide's style sheet) in the workflow, and the generated files are not kept in git. Edit the Markdown file, never the generated page. To make
+them locally: `pip install markdown`, then `python .github/scripts/make-site-pages.py`.
+
 To look at the page locally, open `site/index.html` in a browser.
 
 ## Keeping it right

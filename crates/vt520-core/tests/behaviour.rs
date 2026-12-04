@@ -257,3 +257,11 @@ fn page_size_changes() {
     t.feed(b"\x1b[99t");
     assert_eq!(t.rows(), 72);
 }
+
+#[test]
+fn window_operations_below_24_do_not_change_the_page_size() {
+    // ConPTY reports a resize as CSI 8 ; rows ; cols t, which is not DECSLPP.
+    let mut t = term("\x1b[36t");
+    t.feed(b"\x1b[8;50;120t\x1b[1t\x1b[0t");
+    assert_eq!(t.rows(), 36);
+}
