@@ -90,7 +90,10 @@ jobs:
           echo "Version $version, publish: $publish, platforms: ${PLATFORMS:-all}" >> "$GITHUB_STEP_SUMMARY"
 
   tests:
+    # Only the platform being released is tested (esctest, which checks the core, always runs).
     uses: ./.github/workflows/ci.yml
+    with:
+      platforms: ${{ inputs.platforms }}
 
   windows:
     needs: check

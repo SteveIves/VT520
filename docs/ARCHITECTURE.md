@@ -91,4 +91,14 @@ frame. The recent profiles are `State::recent_profiles` in `state.json` (most re
 `App::connect_profile`); the list is rebuilt at start-up and after each connect. The app sets the explicit
 AppUserModelID `SteveIves.VT520` at the start of `main`, and the Start menu shortcut in
 `packaging/windows/vt520.wxs` carries the same one: if they differ, a pinned shortcut shows a different Jump List
-from the running window. Each Jump List click opens its own window (see issue #15 for forwarding to a running one).
+from the running window. 
+## Single instance
+`crates/vt520/src/single_instance.rs`. `State::single_instance` (state.json, on by default, set by the checkbox "Launch all connections in a single window" at the foot of the Profiles list; it is app-wide and read before any window exists, so it is not
+in `Prefs`) decides it. At start `main` calls `forward`, which reads `instance.json` in the config folder (a loopback
+TCP port and a random token), sends one JSON line `{"token", "profile"}` and waits up to 2 s for `ok`; on success the
+process exits without a window. Otherwise it carries on as the first instance: `App::new` calls `listen`, which binds
+a free loopback port, writes `instance.json` and serves requests on a thread, passing them over an mpsc channel and
+calling `request_repaint`. `App::handle_requests` queues them while a pop-up is open (`modal_open`), then connects the
+profile as `--profile` does and restores and focuses the window. A stale file (crash) just fails to connect, so the
+new process takes over. Loopback TCP with a token in the user's config folder is used instead of a named pipe or Unix
+socket so one implementation serves all platforms using only std. The setting takes effect on the next start.

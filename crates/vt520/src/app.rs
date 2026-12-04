@@ -13,6 +13,7 @@ use crate::secrets;
 use crate::render::{self, Atlas, Colors, PaintOptions};
 use crate::selection::{self, Selection};
 use crate::session::Session;
+use crate::single_instance::{self, Request};
 use crate::ssh::{Interaction, Question, QuestionKind};
 use crate::state::{State, WindowState};
 use crate::tabs;
@@ -20,7 +21,7 @@ use crate::winkeys;
 use crate::transport::{Connection, Target};
 use profile_pages::{EditTarget, Page, PageState, PasswordOffer, Picker, Section};
 use eframe::egui::{self, Pos2, Sense, Vec2};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -107,6 +108,10 @@ pub struct App {
     /// Start-up work still to do on the first frame: `Some` until then, holding the profile asked for on the
     /// command line, if any.
     startup: Option<Option<String>>,
+    /// Launches handed over by later copies of the app (see `single_instance`), when listening for them.
+    requests: Option<Receiver<Request>>,
+    /// Requests waiting for a pop-up to close.
+    queued: VecDeque<Request>,
     /// The About view is showing over the main area. Not remembered between runs.
     about: bool,
     // Window fitting.
@@ -118,6 +123,14 @@ pub struct App {
     last_cell: (usize, usize),
     last_sessions: usize,
     last_active: usize,
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        if self.requests.is_some() {
+            single_instance::stop(&config_dir());
+        }
+    }
 }
 
 impl App {
@@ -175,6 +188,10 @@ impl App {
         }
         let state_path = dir.join("state.json");
         let state = State::load(&state_path);
+        let requests = state.single_instance.then(|| {
+            let ctx = cc.egui_ctx.clone();
+            single_instance::listen(&dir, move || ctx.request_repaint())
+        }).flatten();
         let last_profile = state.last_profile.filter(|&id| lib.profile(id).is_some());
         let user_font = load_user_font(&dir, &mut notice);
         let wanted = wanted_characters();
@@ -220,6 +237,8 @@ impl App {
             pending: None,
             notice,
             startup: Some(launch_profile),
+            requests,
+            queued: VecDeque::new(),
             about: false,
             chrome: Vec2::new(16.0, 90.0),
             last_win: (0, 0),
@@ -419,6 +438,13 @@ impl App {
     fn handle_input(&mut self, ctx: &egui::Context) {
         // PF1-PF4, Alt+F3..F10 and the Num Lock lock-in are for a connected terminal with the
         // keyboard only: anywhere else those keys keep their Windows meanings.
+        // Tab and the arrow keys are for the host (shell completion, say). On the terminal view egui must not
+        // keep focus on a tab button, where the next Enter would "click" it and leave for the Profiles list.
+        if self.view == View::Terminal && !self.modal_open() {
+            if let Some(id) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(id));
+            }
+        }
         let terminal_has_keys = ctx.input(|i| i.focused)
             && self.view == View::Terminal
             && !self.modal_open()
@@ -502,6 +528,32 @@ impl App {
             }
             None => self.notice = Some(format!("profile not found: {wanted}")),
         }
+    }
+
+    /// Launches from other copies of the app: bring this window forward, and connect the profile they
+    /// named in a new tab. Held back while a pop-up is open, so it is not answered under the user's hands.
+    fn handle_requests(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.requests {
+            self.queued.extend(rx.try_iter());
+        }
+        if self.queued.is_empty() || self.modal_open() || self.startup.is_some() {
+            return;
+        }
+        while let Some(req) = self.queued.pop_front() {
+            if let Some(wanted) = req.profile {
+                match self.lib.find(&wanted).map(|p| p.id) {
+                    Some(id) => self.connect_profile(ctx, id),
+                    None => self.notice = Some(format!("profile not found: {wanted}")),
+                }
+            }
+            // Connecting may have opened a pop-up: the rest wait for it.
+            if self.modal_open() {
+                break;
+            }
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
 
     fn save_state(&self) {
@@ -959,6 +1011,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.track_window(&ctx);
         self.start_up(&ctx);
+        self.handle_requests(&ctx);
         if self.wsl.poll() {
             self.add_default_wsl_profile();
         }

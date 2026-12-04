@@ -7,19 +7,38 @@ on:
   pull_request:
   # Also run by the release workflow, so a release is only made from code that passes.
   workflow_call:
+    inputs:
+      platforms:
+        description: Which platform to run the tests on (all, windows, linux or macos)
+        type: string
+        default: all
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-        experimental: [false]
-        include:
+  plan:
+    # Which systems to run the tests on: all of them, unless a release is being made for one platform.
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          p="${PLATFORMS:-all}"
+          list=""
+          add() { list="${list:+$list,}$1"; }
+          if [ "$p" = all ] || [ "$p" = windows ]; then add '{"os":"windows-latest","experimental":false}'; fi
+          if [ "$p" = all ] || [ "$p" = linux ]; then add '{"os":"ubuntu-latest","experimental":false}'; fi
           # Best effort: nobody has a Mac to try the program on, so a macOS failure is reported but
           # does not make the run fail.
-          - os: macos-latest
-            experimental: true
+          if [ "$p" = all ] || [ "$p" = macos ]; then add '{"os":"macos-latest","experimental":true}'; fi
+          echo "matrix={\"include\":[$list]}" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.experimental }}
     steps:
