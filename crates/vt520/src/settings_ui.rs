@@ -2,8 +2,9 @@
 //! details. They work on whatever values they are given, so the same page edits a saved profile or
 //! the defaults that new profiles start from. Saving and applying changes is the caller's job.
 
+use crate::dialog;
 use crate::layout;
-use crate::prefs::{Prefs, ResizeMode, DEFAULT_TERMINAL_TYPE, MAX_FONT_HEIGHT, MAX_SCROLLBACK_LINES, MIN_FONT_HEIGHT, TERMINAL_TYPES};
+use crate::prefs::{Prefs, ResizeMode, BDF_SCALES, DEFAULT_TERMINAL_TYPE, FONT_HEIGHTS, MAX_SCROLLBACK_LINES, TERMINAL_TYPES};
 use crate::profiles::Endpoint;
 use crate::tabs;
 use eframe::egui::{self, Vec2};
@@ -92,8 +93,8 @@ pub struct SetupOutcome {
 /// The Set-Up pages: a tab per menu and the values on the chosen one. `serial` says whether the
 /// serial line settings and the Modem menu apply (the profile is a serial port, or these are the
 /// defaults). `live` says whether a connection from the profile is open in the active tab, which the buttons that
-/// act on the screen need.
-pub fn setup_page(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, menu: &mut String, serial: bool, live: bool) -> SetupOutcome {
+/// act on the screen need. The values scroll in a space `height` tall.
+pub fn setup_page(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, menu: &mut String, serial: bool, live: bool, height: f32) -> SetupOutcome {
     let mut out = SetupOutcome::default();
     let mut menus: Vec<String> = Vec::new();
     for s in cat.in_scope() {
@@ -123,7 +124,7 @@ pub fn setup_page(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, m
         });
     });
     ui.add_space(8.0);
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().auto_shrink([false, false]).min_scrolled_height(height).max_height(height).show(ui, |ui| {
         for s in cat.in_scope().filter(|s| s.menu == *menu && !hidden_setting(&s.id)) {
             let enabled = serial || !serial_only_setting(&s.id);
             ui.add_enabled_ui(enabled, |ui| match s.kind {
@@ -137,7 +138,7 @@ pub fn setup_page(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, m
                         _ if acts_on_screen && !live => "Open this profile in a tab to use this",
                         _ => "",
                     };
-                    if ui.add_enabled(live || !acts_on_screen, egui::Button::new(&s.label)).on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+                    if dialog::button_enabled(ui, live || !acts_on_screen, &s.label).on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
                         out.action = Some(s.id.clone());
                     }
                 }
@@ -152,7 +153,7 @@ pub fn setup_page(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, m
     out
 }
 
-/// What the Preferences page shows about the program rather than about the values being edited.
+/// What the Preferences show about the program rather than about the values being edited.
 pub struct PrefsInfo {
     /// A BDF font is installed, so the size is a magnification rather than a pixel height.
     pub has_user_font: bool,
@@ -162,6 +163,17 @@ pub struct PrefsInfo {
     pub font_error: Option<String>,
     pub trace_path: String,
     pub font_note: String,
+    /// The file picker is open already.
+    pub picking_font: bool,
+    /// These are the defaults new profiles start from, not one profile's own values.
+    pub is_default: bool,
+}
+
+#[derive(Default)]
+pub struct PrefsOutcome {
+    pub changed: bool,
+    /// The button that opens the file picker for the font was pressed.
+    pub pick_font: bool,
 }
 
 /// Beside a size set at 100% display scaling: what it comes to on this display, if that differs.
@@ -172,114 +184,191 @@ fn scaling_note(ui: &mut egui::Ui, pixels_per_point: f32, unit: &str, size: usiz
     }
 }
 
-/// The Preferences page. Returns true if anything changed.
-pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> bool {
-    let before = prefs.clone();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.strong("When the window is resized");
-        ui.radio_value(&mut prefs.resize, ResizeMode::ScaleFont, "Scale the font to fill the window");
-        ui.radio_value(&mut prefs.resize, ResizeMode::ChangeSize, "Change the number of rows and columns");
-        if prefs.resize == ResizeMode::ChangeSize {
-            ui.indent("fixed-font", |ui| {
-                if info.has_user_font {
-                    ui.horizontal(|ui| {
-                        ui.label("Font magnification");
-                        ui.add(egui::DragValue::new(&mut prefs.bdf_scale).range(1..=6));
-                        scaling_note(ui, info.pixels_per_point, "x", prefs.bdf_scale);
-                    });
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label("Font height");
-                        ui.add(egui::DragValue::new(&mut prefs.font_height).range(MIN_FONT_HEIGHT..=MAX_FONT_HEIGHT));
-                        scaling_note(ui, info.pixels_per_point, " px", prefs.font_height);
-                    });
-                }
-            });
+/// A pick-list of sizes. A value from an older file that is not one of the usual `choices` is kept in the list.
+fn size_list(ui: &mut egui::Ui, id: &str, value: &mut usize, choices: &[usize]) {
+    let mut all = choices.to_vec();
+    if !all.contains(value) {
+        all.push(*value);
+        all.sort_unstable();
+    }
+    egui::ComboBox::from_id_salt(id).selected_text(value.to_string()).width(70.0).show_ui(ui, |ui| {
+        for c in all {
+            ui.selectable_value(value, c, c.to_string());
         }
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label("Screen colour");
-            egui::ComboBox::from_id_salt("colors").selected_text(prefs.colors.clone()).show_ui(ui, |ui| {
-                for c in ["white", "green", "amber"] {
-                    ui.selectable_value(&mut prefs.colors, c.to_string(), c);
-                }
-            });
+    });
+}
+
+/// How a terminal type is shown in the pick-list: the VT names in capitals. What is sent to the host
+/// stays as the terminal database spells it (`vt520`), which is case-sensitive.
+fn terminal_type_label(name: &str) -> String {
+    if name.starts_with("vt") {
+        name.to_uppercase()
+    } else {
+        name.to_string()
+    }
+}
+
+/// `name` with its first letter in capitals.
+fn capitalised(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// A checkbox whose explanation is a tool-tip.
+fn check(ui: &mut egui::Ui, value: &mut bool, label: &str, tip: &str) {
+    ui.checkbox(value, label).on_hover_text(tip);
+}
+
+/// The Preferences: prompts and check boxes, each explained by a tool-tip. They are drawn in the Edit profile
+/// pop-up, below what the profile connects to (or on their own, for the defaults new profiles start from).
+pub fn prefs_section(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> PrefsOutcome {
+    let before = prefs.clone();
+    let mut out = PrefsOutcome::default();
+    ui.strong("When the window is resized");
+    ui.radio_value(&mut prefs.resize, ResizeMode::ChangeSize, "Change the number of rows and columns").on_hover_text(
+        "The font keeps its size and the terminal gains or loses rows and columns, as in PuTTY. The host is told the new size.",
+    );
+    // The size belongs to the choice above it, so it sits between the two.
+    if prefs.resize == ResizeMode::ChangeSize {
+        ui.indent("fixed-font", |ui| {
+            if info.has_user_font {
+                ui.horizontal(|ui| {
+                    ui.label("Font magnification");
+                    size_list(ui, "bdf-scale", &mut prefs.bdf_scale, &BDF_SCALES);
+                    scaling_note(ui, info.pixels_per_point, "x", prefs.bdf_scale);
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label("Font height");
+                    size_list(ui, "font-height", &mut prefs.font_height, &FONT_HEIGHTS);
+                    scaling_note(ui, info.pixels_per_point, " px", prefs.font_height);
+                });
+            }
         });
-        ui.checkbox(&mut prefs.ansi_colors, "Show ANSI colours");
-        ui.small(
-            "Shows the colours a host asks for: the 16 standard colours, the 256-colour palette and true colour.              The real VT520 is monochrome, so turn it off for the strict look; text then uses only the screen colour.",
-        );
-        ui.add_enabled(
-            prefs.ansi_colors,
-            egui::Checkbox::new(&mut prefs.bold_is_bright, "Show bold text in the bright form of its colour"),
-        );
-        ui.separator();
-        ui.strong("Terminal type");
+    }
+    ui.radio_value(&mut prefs.resize, ResizeMode::ScaleFont, "Scale the font to fill the window")
+        .on_hover_text("The terminal keeps its rows and columns and the font grows or shrinks to fill the window.");
+    ui.add_space(8.0);
+
+    egui::Grid::new("prefs-prompts").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+        ui.label("Screen colour");
+        // Capitalised on screen; what is saved stays as the lower-case name.
+        egui::ComboBox::from_id_salt("colors").selected_text(capitalised(&prefs.colors)).show_ui(ui, |ui| {
+            for c in ["white", "green", "amber"] {
+                ui.selectable_value(&mut prefs.colors, c.to_string(), capitalised(c));
+            }
+        });
+        ui.end_row();
+
+        let terminal_tip = "The name a host looks up in its terminal database (TERM) to learn what this terminal can do, sent when the connection starts. \
+            It is separate from the Set-Up's \"Terminal ID to host\", which is what the terminal answers when the host asks \"what are you?\".\n\n\
+            A host sends colour only if its database says this name has it, and VT520 does not: choose VT525 for 8 colours. \
+            xterm-256color gets 256 colours and true colour from most programs, but also promises xterm features this terminal lacks \
+            (such as the alternate screen), so VT525 is the safer choice.\n\n\
+            Applies from the next connection; Telnet is also told straight away, though many hosts read it only at login.";
+        ui.label("Terminal type reported to host").on_hover_text(terminal_tip);
         ui.horizontal(|ui| {
-            ui.label("Name given to the host");
             let preset = TERMINAL_TYPES.contains(&prefs.terminal_type.as_str());
             egui::ComboBox::from_id_salt("terminal-type")
-                .selected_text(if preset { prefs.terminal_type.as_str() } else { "Other..." })
+                .selected_text(if preset { terminal_type_label(&prefs.terminal_type) } else { "Other...".to_string() })
                 .show_ui(ui, |ui| {
                     for t in TERMINAL_TYPES {
-                        ui.selectable_value(&mut prefs.terminal_type, t.to_string(), t);
+                        ui.selectable_value(&mut prefs.terminal_type, t.to_string(), terminal_type_label(t));
                     }
                     if ui.selectable_label(!preset, "Other...").clicked() && preset {
                         prefs.terminal_type.clear();
                     }
-                });
+                })
+                .response
+                .on_hover_text(terminal_tip);
             if !preset {
                 ui.add(egui::TextEdit::singleline(&mut prefs.terminal_type).desired_width(150.0).hint_text(DEFAULT_TERMINAL_TYPE));
             }
         });
-        ui.small(
-            "The name a host looks up in its terminal database (TERM) to learn what this terminal can do, sent when the connection starts. It is separate from the Set-Up's \"Terminal ID to host\", which is what the terminal answers              when the host asks \"what are you?\". A host sends colour only if its database says this name has it, and vt520              does not: choose vt525 for 8 colours. xterm-256color gets 256 colours and true colour from most programs, but              also promises xterm features this terminal lacks (such as the alternate screen), so vt525 is the safer choice.              Applies from the next connection; Telnet is also told straight away, though many hosts read it only at login.",
+        ui.end_row();
+
+        let scrollback_tip = "Use the mouse wheel or the scroll bar to look back at earlier output, or Shift+Page Up and Shift+Page Down. \
+            Typing returns to the end. Select text to copy it, as on the screen. 0 turns scroll-back off.";
+        ui.label("Scroll back lines kept").on_hover_text(scrollback_tip);
+        ui.add(egui::DragValue::new(&mut prefs.scrollback_lines).range(0..=MAX_SCROLLBACK_LINES).speed(50)).on_hover_text(scrollback_tip);
+        ui.end_row();
+
+        let font_tip = format!(
+            "A monospace TrueType or OpenType font, e.g. a Nerd Font for Oh My Posh prompts. Windows keeps yours in %LOCALAPPDATA%/Microsoft/Windows/Fonts. \
+             Without one, the built-in font is used.\n\n{}",
+            info.font_note
         );
-        ui.separator();
-        ui.strong("Scroll-back");
+        ui.label("Font to use").on_hover_text(&font_tip);
         ui.horizontal(|ui| {
-            ui.label("Lines kept");
-            ui.add(egui::DragValue::new(&mut prefs.scrollback_lines).range(0..=MAX_SCROLLBACK_LINES).speed(50));
+            let mut shown: &str = if prefs.font_file.is_empty() { "Built-in font" } else { &prefs.font_file };
+            ui.add(egui::TextEdit::singleline(&mut shown).desired_width(240.0)).on_hover_text(&font_tip);
+            let can_pick = crate::filepick::AVAILABLE && !info.picking_font;
+            let hover = if crate::filepick::AVAILABLE { "Choose a font file" } else { "Choosing a file is not available on this system" };
+            if dialog::button_enabled(ui, can_pick, "\u{2026}").on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+                out.pick_font = true;
+            }
+            if dialog::button_enabled(ui, !prefs.font_file.is_empty(), "Built-in").on_hover_text("Go back to the built-in font").clicked() {
+                prefs.font_file.clear();
+            }
         });
-        ui.small(
-            "Use the mouse wheel or the scroll bar to look back at earlier output, or Shift+Page Up and Shift+Page Down. \
-             Typing returns to the end. Select text to copy it, as on the screen. 0 turns scroll-back off.",
-        );
-        ui.separator();
-        ui.strong("Font");
-        ui.horizontal(|ui| {
-            ui.label("TrueType file");
-            ui.add(egui::TextEdit::singleline(&mut prefs.font_file).desired_width(260.0).hint_text("empty: built-in font"));
-        });
-        ui.small("A monospace font, e.g. a Nerd Font for Oh My Posh prompts. Windows keeps yours in %LOCALAPPDATA%/Microsoft/Windows/Fonts.");
-        if let Some(e) = &info.font_error {
-            ui.colored_label(egui::Color32::LIGHT_RED, e);
-        }
-        ui.separator();
-        ui.strong("Text encoding");
-        ui.checkbox(&mut prefs.utf8, "Decode host text as UTF-8");
-        ui.small(
-            "Bytes that are not valid UTF-8 are still shown as VT520 8-bit text, so older hosts keep working. \
-             Turn it off for a host that uses accented characters and where you type them: with it on, \
-             typed accents are sent as UTF-8.",
-        );
-        ui.separator();
-        ui.strong("When the connection ends");
-        ui.checkbox(&mut prefs.close_on_disconnect, "Close a tab when the host closes its connection");
-        ui.small("Otherwise the tab stays open showing the end of the session; press Enter in it to reconnect or Escape to close it. Applies to shells and serial ports ending too.");
-        ui.checkbox(&mut prefs.ssh_prompts_in_terminal, "Ask for SSH passwords and host keys in the terminal");
-        ui.small("Like PuTTY: the tab opens at once and the prompts appear in it. Otherwise a dialog asks. Escape or Ctrl+C cancels a prompt.");
-        ui.separator();
-        ui.checkbox(&mut prefs.offer_to_save_password, "Offer to save an SSH password after I type one at a prompt");
-        ui.small("The offer has a \"Don't ask me again\" box, which turns this off for the profile. Saved passwords are kept in the system credential store.");
-        ui.separator();
-        ui.checkbox(&mut prefs.trace, "Log host traffic (from the next time it is opened)");
-        ui.small(format!("Written to {}", info.trace_path));
-        ui.separator();
-        ui.small(format!("VT520 version {}", crate::VERSION));
-        ui.small(&info.font_note);
+        ui.end_row();
     });
-    *prefs != before
+    if let Some(e) = &info.font_error {
+        ui.colored_label(egui::Color32::LIGHT_RED, e);
+    }
+    ui.add_space(8.0);
+
+    // The checkboxes sit a little apart, so each is easy to hit and read on its own.
+    ui.spacing_mut().item_spacing.y = 7.0;
+    check(
+        ui,
+        &mut prefs.ansi_colors,
+        "Show ANSI colours",
+        "Shows the colours a host asks for: the 16 standard colours, the 256-colour palette and true colour. \
+         The real VT520 is monochrome, so turn it off for the strict look; text then uses only the screen colour.",
+    );
+    let bold_tip = "Draws bold text in one of the 8 standard colours in the bright form of that colour, as most terminals do. Needs ANSI colours.";
+    ui.add_enabled(prefs.ansi_colors, egui::Checkbox::new(&mut prefs.bold_is_bright, "Show bold text in the bright form of its colour"))
+        .on_hover_text(bold_tip)
+        .on_disabled_hover_text(bold_tip);
+    check(
+        ui,
+        &mut prefs.utf8,
+        "Decode host text as UTF-8",
+        "Bytes that are not valid UTF-8 are still shown as VT520 8-bit text, so older hosts keep working. \
+         Turn it off for a host that uses accented characters and where you type them: with it on, typed accents are sent as UTF-8.",
+    );
+    check(
+        ui,
+        &mut prefs.close_on_disconnect,
+        "Close a tab when the host closes its connection",
+        "Otherwise the tab stays open showing the end of the session; press Enter in it to reconnect or Escape to close it. \
+         Applies to shells and serial ports ending too.",
+    );
+    check(
+        ui,
+        &mut prefs.ssh_prompts_in_terminal,
+        "Ask for SSH passwords and host keys in the terminal",
+        "Like PuTTY: the tab opens at once and the prompts appear in it. Otherwise a dialog asks. Escape or Ctrl+C cancels a prompt.",
+    );
+    check(
+        ui,
+        &mut prefs.offer_to_save_password,
+        "Offer to save SSH passwords",
+        "The offer has a \"Don't ask me again\" box, which turns this off for the profile. Saved passwords are kept in the system credential store.",
+    );
+    // A log of everything typed, passwords included, is for chasing one problem with one profile, so it is not
+    // something to switch on for every profile that will ever be made.
+    let trace_tip = if info.is_default {
+        "Logging is switched on for one profile at a time, in that profile's Preferences, not by default.".to_string()
+    } else {
+        format!("Everything sent and received is written to {}, for diagnosing hosts. Passwords you type are in it too.", info.trace_path)
+    };
+    ui.add_enabled(!info.is_default, egui::Checkbox::new(&mut prefs.trace, "Log host traffic (from the next time it is opened)"))
+        .on_hover_text(&trace_tip)
+        .on_disabled_hover_text(&trace_tip);
+    out.changed = *prefs != before;
+    out
 }
 
 /// What changed on a profile's details page.
@@ -331,11 +420,11 @@ pub fn details_page(
                 .on_hover_text("A full path can have spaces in it; no quotes are needed");
             ui.end_row();
             ui.label("Arguments");
-            ui.add(egui::TextEdit::singleline(args).desired_width(280.0).hint_text("for example: -NoLogo -NoProfile"))
+            ui.add(egui::TextEdit::singleline(args).desired_width(280.0))
                 .on_hover_text("Command line arguments for the program. Quotes keep spaces inside one argument.\n\nFor the shell's own plain prompt, without Oh My Posh and the like: PowerShell -NoProfile, cmd.exe /D");
             ui.end_row();
             ui.label("Start in");
-            ui.add(egui::TextEdit::singleline(directory).desired_width(280.0).hint_text("empty: where this app was started"))
+            ui.add(egui::TextEdit::singleline(directory).desired_width(280.0))
                 .on_hover_text("The folder the program starts in, the same for cmd.exe and PowerShell. ~ is your home folder.");
             ui.end_row();
         }
@@ -370,7 +459,7 @@ pub fn details_page(
                         ui.selectable_value(distribution, name.clone(), name);
                     }
                 });
-                if ui.button("Refresh").on_hover_text("Read the list of distributions from WSL again").clicked() {
+                if dialog::default_button(ui, "Refresh").on_hover_text("Read the list of distributions from WSL again").clicked() {
                     refresh_wsl = true;
                 }
             });
@@ -398,7 +487,7 @@ pub fn details_page(
                 .on_hover_text("Passed to wsl.exe as --user");
             ui.end_row();
             ui.label("Start in");
-            ui.add(egui::TextEdit::singleline(directory).desired_width(280.0).hint_text("empty: the Linux home folder (~)"))
+            ui.add(egui::TextEdit::singleline(directory).desired_width(280.0))
                 .on_hover_text("Passed to wsl.exe as --cd. ~ is the Linux home folder, a path starting with / is a Linux path, anything else must be a Windows path.");
             ui.end_row();
         }
@@ -458,10 +547,10 @@ fn password_row(ui: &mut egui::Ui, panel: PasswordPanel<'_>) -> Option<PasswordA
     ui.horizontal(|ui| {
         let hint = if panel.saved { "saved: type to replace it" } else { "none saved" };
         ui.add(egui::TextEdit::singleline(panel.input).password(true).desired_width(200.0).hint_text(hint));
-        if ui.add_enabled(!panel.input.is_empty(), egui::Button::new("Save")).clicked() {
+        if dialog::button_enabled(ui, !panel.input.is_empty(), "Save").clicked() {
             action = Some(PasswordAction::Save(std::mem::take(panel.input)));
         }
-        if ui.add_enabled(panel.saved, egui::Button::new("Clear")).on_hover_text("Forget the saved password").clicked() {
+        if dialog::button_enabled(ui, panel.saved, "Clear").on_hover_text("Forget the saved password").clicked() {
             action = Some(PasswordAction::Clear);
         }
     });
@@ -489,6 +578,72 @@ fn host_and_port(ui: &mut egui::Ui, host: &mut String, port: &mut String, defaul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Draw `add` for a few frames in a window with no display behind it, to catch a page that panics.
+    fn draw(mut add: impl FnMut(&mut egui::Ui)) {
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                add(ui);
+            });
+            output.textures_delta.clear();
+        }
+    }
+
+    fn info(has_user_font: bool, is_default: bool) -> PrefsInfo {
+        PrefsInfo {
+            has_user_font,
+            pixels_per_point: 1.5,
+            font_error: Some("not a font".into()),
+            trace_path: "trace.log".into(),
+            font_note: "note".into(),
+            picking_font: false,
+            is_default,
+        }
+    }
+
+    #[test]
+    fn the_preferences_draw_with_and_without_a_bdf_font_and_change_nothing_by_themselves() {
+        for (has_user_font, resize, is_default) in [(false, ResizeMode::ChangeSize, false), (true, ResizeMode::ChangeSize, true), (false, ResizeMode::ScaleFont, false)] {
+            let mut prefs = Prefs { resize, font_height: 15, ..Prefs::default() };
+            let before = prefs.clone();
+            let info = info(has_user_font, is_default);
+            draw(|ui| {
+                let out = prefs_section(ui, &mut prefs, &info);
+                assert!(!out.changed && !out.pick_font);
+            });
+            assert_eq!(prefs, before);
+        }
+    }
+
+    #[test]
+    fn the_set_up_page_draws_every_menu_and_falls_back_to_main() {
+        let cat = Catalogue::load();
+        let mut settings = Settings::factory(&cat);
+        for serial in [false, true] {
+            for menu in ["main", "communication", "modem", "display", "no such menu"] {
+                let mut menu = menu.to_string();
+                draw(|ui| {
+                    setup_page(ui, &cat, &mut settings, &mut menu, serial, false, 300.0);
+                });
+                assert!(["main", "communication", "modem", "display"].contains(&menu.as_str()) && (serial || menu != "modem"), "{menu}");
+            }
+        }
+    }
+
+    #[test]
+    fn screen_colours_are_shown_capitalised() {
+        assert_eq!(["white", "green", "amber"].map(capitalised), ["White", "Green", "Amber"]);
+        assert_eq!(capitalised(""), "");
+    }
+
+    #[test]
+    fn vt_terminal_types_are_shown_in_capitals_but_sent_as_the_terminal_database_spells_them() {
+        assert_eq!(terminal_type_label("vt520"), "VT520");
+        assert_eq!(terminal_type_label("vt525"), "VT525");
+        assert_eq!(terminal_type_label("xterm-256color"), "xterm-256color");
+        assert!(TERMINAL_TYPES.iter().all(|t| t.chars().all(|c| !c.is_ascii_uppercase())));
+    }
 
     #[test]
     fn serial_only_ids_exist_in_the_catalogue() {

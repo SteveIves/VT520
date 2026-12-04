@@ -271,11 +271,10 @@ impl Library {
         wanted.parse::<u64>().ok().and_then(|id| self.profile(id)).or_else(|| self.profiles.iter().find(|p| p.name.eq_ignore_ascii_case(wanted)))
     }
 
-    /// The profiles a first run starts with. On Windows two local shells, started so they give their own
-    /// plain prompt, not one set up by Oh My Posh and the like: Command Prompt with `/D` (no AutoRun
-    /// commands, which is how Clink is loaded) and PowerShell with `-NoProfile`. `powershell` is the program
-    /// for the latter (see [`find_powershell`]). Elsewhere (Linux and macOS), bash, with no arguments and
-    /// no start folder.
+    /// The profiles a first run starts with. On Windows two local shells, started with no arguments so they
+    /// run their profile or AutoRun commands (Oh My Posh, Clink and the like work now that ANSI colour is
+    /// shown): Command Prompt and PowerShell. `powershell` is the program for the latter (see
+    /// [`find_powershell`]). Elsewhere (Linux and macOS), bash, with no arguments and no start folder.
     pub fn add_starter_profiles(&mut self, windows: bool, powershell: &str) {
         let local = |lib: &mut Library, name: &str, command: &str, args: &str| {
             let id = lib.add(name, Kind::Local);
@@ -284,8 +283,8 @@ impl Library {
             }
         };
         if windows {
-            local(self, "Command Prompt", "cmd.exe", "/D");
-            local(self, "PowerShell", powershell, "-NoProfile");
+            local(self, "Command Prompt", "cmd.exe", "");
+            local(self, "PowerShell", powershell, "");
         } else {
             local(self, "Bash", "bash", "");
         }
@@ -598,15 +597,15 @@ mod tests {
     }
 
     #[test]
-    fn a_first_run_starts_with_plain_shells_on_windows_and_bash_elsewhere() {
+    fn a_first_run_starts_with_the_shells_on_windows_and_bash_elsewhere() {
         let (_, factory, mut lib) = library();
         lib.add_starter_profiles(true, "pwsh.exe");
         let shown: Vec<_> = lib.profiles.iter().map(|p| (p.name.as_str(), p.endpoint.target(&factory).unwrap())).collect();
         assert_eq!(
             shown,
             [
-                ("Command Prompt", Target::Local { command: "cmd.exe".into(), args: "/D".into(), directory: String::new() }),
-                ("PowerShell", Target::Local { command: "pwsh.exe".into(), args: "-NoProfile".into(), directory: String::new() }),
+                ("Command Prompt", Target::Local { command: "cmd.exe".into(), args: String::new(), directory: String::new() }),
+                ("PowerShell", Target::Local { command: "pwsh.exe".into(), args: String::new(), directory: String::new() }),
             ]
         );
         let (_, factory, mut lib) = library();

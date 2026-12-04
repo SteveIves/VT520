@@ -20,7 +20,7 @@ use crate::state::{State, WindowState};
 use crate::tabs;
 use crate::winkeys;
 use crate::transport::{Connection, Target};
-use profile_pages::{EditTarget, Page, PageState, PasswordOffer, Picker, Section};
+use profile_pages::{EditTarget, PageState, PasswordOffer, Picker};
 use eframe::egui::{self, Pos2, Rect, Sense, Vec2};
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
@@ -117,6 +117,8 @@ pub struct App {
     queued: VecDeque<Request>,
     /// The About view is showing over the main area. Not remembered between runs.
     about: bool,
+    /// The program options pop-up is open. Not remembered between runs.
+    options: bool,
     // Window fitting.
     /// Screen size in points minus the central area: what the window adds around the terminal.
     chrome: Vec2,
@@ -125,6 +127,10 @@ pub struct App {
     last_grid: (usize, usize),
     last_cell: (usize, usize),
     last_sessions: usize,
+    /// When the zoom last changed, so its percentage can be shown for a moment (as a web browser does).
+    zoom_shown: Option<std::time::Instant>,
+    /// The title last given to the window, so it is only sent again when it changes.
+    window_title: String,
     last_active: usize,
 }
 
@@ -191,6 +197,7 @@ impl App {
         }
         let state_path = dir.join("state.json");
         let state = State::load(&state_path);
+        let start_view = if state.show_profile_list { View::Profiles } else { View::Terminal };
         let requests = state.single_instance.then(|| {
             let ctx = cc.egui_ctx.clone();
             single_instance::listen(&dir, move || ctx.request_repaint())
@@ -207,6 +214,9 @@ impl App {
         // Without a choice of their own the app follows the system's light or dark setting.
         if let Some(light) = state.light_mode {
             cc.egui_ctx.set_theme(theme_of(light));
+        }
+        if let Some(zoom) = state.saved_zoom() {
+            cc.egui_ctx.set_zoom_factor(zoom);
         }
         App {
             cat,
@@ -231,8 +241,9 @@ impl App {
             atlas,
             sessions: Vec::new(),
             active: 0,
-            // Nothing is open at start-up, so begin on the list of profiles to open.
-            view: View::Profiles,
+            // Nothing is open at start-up, so begin on the list of profiles to open, unless that is turned off in the
+            // program options.
+            view: start_view,
             had_sessions: false,
             // The profile used last is the one picked to begin with.
             pages: PageState::new(last_profile),
@@ -244,11 +255,14 @@ impl App {
             requests,
             queued: VecDeque::new(),
             about: false,
+            options: false,
             chrome: Vec2::new(16.0, 90.0),
             last_win: (0, 0),
             last_grid: (0, 0),
             last_cell: (0, 0),
             last_sessions: 0,
+            zoom_shown: None,
+            window_title: "VT520".to_string(),
             last_active: 0,
         }
     }
@@ -421,23 +435,19 @@ impl App {
         }
     }
 
-    /// Open the page that edits a profile's (or the defaults') details, Set-Up or Preferences.
-    fn open_edit(&mut self, target: EditTarget, section: Section) {
-        self.pages.page = Page::Edit(target, section);
+    /// Open the pop-up that edits a profile.
+    fn open_edit(&mut self, id: u64) {
+        self.pages.open_edit(EditTarget::Profile(id));
         self.view = View::Profiles;
     }
 
     fn local_function(&mut self, f: LocalFunction) {
         match f {
             LocalFunction::SetUp => {
-                if self.view == View::Profiles && matches!(self.pages.page, Page::Edit(_, Section::SetUp)) {
-                    self.view = View::Terminal;
-                } else {
-                    // The Set-Up key edits the Set-Up of the profile of the active tab.
-                    let id = self.sessions.get(self.active).map_or(0, |s| s.profile);
-                    let target = if self.lib.profile(id).is_some() { EditTarget::Profile(id) } else { EditTarget::Defaults };
-                    self.open_edit(target, Section::SetUp);
-                }
+                // The Set-Up key opens the Set-Up of the profile of the active tab, over whatever is showing.
+                let id = self.sessions.get(self.active).map_or(0, |s| s.profile);
+                let target = if self.lib.profile(id).is_some() { EditTarget::Profile(id) } else { EditTarget::Defaults };
+                self.pages.open_settings(target);
             }
             LocalFunction::SessionForward if !self.sessions.is_empty() => self.active = (self.active + 1) % self.sessions.len(),
             LocalFunction::SessionBackward if !self.sessions.is_empty() => {
@@ -456,7 +466,7 @@ impl App {
 
     /// A pop-up dialog is open: it is modal, so the terminal must not see the keyboard.
     fn modal_open(&self) -> bool {
-        self.confirm.is_some() || self.picker.is_some() || self.pending.is_some() || self.pages.dialog.is_some() || !self.offers.is_empty() || self.about
+        self.confirm.is_some() || self.picker.is_some() || self.pending.is_some() || self.pages.dialog.is_some() || self.pages.edit.is_some() || self.pages.settings.is_some() || !self.offers.is_empty() || self.about || self.options
     }
 
     fn handle_input(&mut self, ctx: &egui::Context) {
@@ -528,6 +538,89 @@ impl App {
             let page = s.term.rows().saturating_sub(1).max(1) as isize;
             s.scroll_by(pages * page);
         }
+    }
+
+    /// The program options pop-up: settings for VT520 itself, not for a profile or a connection. They are kept in
+    /// `state.json`, and each change is saved at once, so its one button just closes it.
+    fn options_window(&mut self, ctx: &egui::Context) {
+        if !self.options {
+            return;
+        }
+        // Escape closes it, and so does Enter, unless a text field is being typed in.
+        let mut close = dialog::escape_pressed(ctx);
+        if !ctx.egui_wants_keyboard_input() && dialog::enter_pressed(ctx) {
+            close = true;
+        }
+        let (mut single, mut show_list) = (self.state.single_instance, self.state.show_profile_list);
+        dialog::modal_of_width(ctx, "program-options", "VT520 Program Options", 420.0, |ui| {
+            ui.spacing_mut().item_spacing.y = 7.0;
+            ui.checkbox(&mut show_list, "Show profile list on startup").on_hover_text(
+                "When on, VT520 starts with the list of profiles showing. When off, it starts on an empty terminal view, and the list is a click on the Profiles tab away. Takes effect the next time VT520 starts.",
+            );
+            ui.checkbox(&mut single, "Launch all connections in a single window").on_hover_text(
+                "When on, starting VT520 again (such as from the taskbar's Jump List) connects in a new tab of the window already open, instead of opening another window. Takes effect the next time VT520 starts.",
+            );
+            ui.add_space(4.0);
+            dialog::buttons(ui, |ui| {
+                if dialog::default_button(ui, "Close").clicked() {
+                    close = true;
+                }
+            });
+        });
+        if (single, show_list) != (self.state.single_instance, self.state.show_profile_list) {
+            self.state.single_instance = single;
+            self.state.show_profile_list = show_list;
+            self.save_state();
+        }
+        if close {
+            self.options = false;
+        }
+    }
+
+    /// Remember the zoom (changed by Ctrl and + or -, or the buttons in the tab strip) for next time.
+    fn track_zoom(&mut self, ctx: &egui::Context) {
+        let zoom = ctx.zoom_factor();
+        if (zoom - self.state.zoom.unwrap_or(1.0)).abs() > 0.001 {
+            self.state.zoom = Some(zoom);
+            self.save_state();
+            self.zoom_shown = Some(std::time::Instant::now());
+        }
+    }
+
+    /// The window's title: the name of the current connection (what its tab shows) while a terminal is on show, and
+    /// just "VT520" otherwise (the Profiles list, or no connection).
+    fn track_title(&mut self, ctx: &egui::Context) {
+        let title = match self.sessions.get(self.active) {
+            Some(s) if self.view == View::Terminal => s.title(),
+            _ => "VT520".to_string(),
+        };
+        if title != self.window_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
+        }
+    }
+
+    /// The zoom as a percentage in the top right corner, for a moment after it changes, so it is plain when it is
+    /// back to 100% (Ctrl and 0 do that).
+    fn zoom_note(&mut self, ctx: &egui::Context) {
+        const SHOWN: std::time::Duration = std::time::Duration::from_millis(1500);
+        let Some(at) = self.zoom_shown else { return };
+        if at.elapsed() >= SHOWN {
+            self.zoom_shown = None;
+            return;
+        }
+        let percent = (ctx.zoom_factor() * 100.0).round();
+        egui::Area::new(egui::Id::unique("zoom-note"))
+            .order(egui::Order::Tooltip)
+            .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-12.0, 44.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    // Never wrapped: the box is placed against the right edge, where it is given little room.
+                    ui.add(egui::Label::new(egui::RichText::new(format!("{percent}%")).strong()).extend());
+                });
+            });
+        ctx.request_repaint_after(SHOWN - at.elapsed());
     }
 
     /// Keep track of where the window is, for next time. A maximised window keeps the place it had
@@ -1126,6 +1219,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.track_window(&ctx);
+        self.track_zoom(&ctx);
         self.start_up(&ctx);
         self.handle_requests(&ctx);
         if self.wsl.poll() {
@@ -1176,35 +1270,52 @@ impl eframe::App for App {
                 }
                 let mut go_to = false;
                 let mut leave_page = false;
-                // The Profiles page is a tab at the right end; the open connections fill the rest.
+                // The buttons are at the right end; the Profiles page is a tab at the left end, then the + button and a
+                // divider, and the open connections fill the rest.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Right of the Profiles tab: the light/dark switch, and right of that About.
+                    // The light/dark switch, the zoom buttons (the same as Ctrl and + or -), the program options, and
+                    // About. The row runs right to left, so About is added first.
                     if tabs::about_button(ui, self.about).clicked() {
                         self.about = true;
+                    }
+                    // Between the zoom buttons and About: options for the program itself.
+                    if tabs::options_button(ui, self.options).clicked() {
+                        self.options = true;
+                    }
+                    if tabs::zoom_button(ui, true).clicked() {
+                        egui::gui_zoom::zoom_in(ui.ctx());
+                    }
+                    if tabs::zoom_button(ui, false).clicked() {
+                        egui::gui_zoom::zoom_out(ui.ctx());
                     }
                     let light = !ui.visuals().dark_mode;
                     if tabs::theme_button(ui, light).clicked() {
                         self.set_light_mode(ui.ctx(), !light);
                     }
                     ui.add_space(6.0);
-                    let page_style = tabs::TabStyle::for_window(ui);
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    let selected = self.view == View::Profiles;
-                    // The selected page's tab carries the close button.
-                    let r = tabs::tab(ui, "Profiles", selected, !self.about, selected, &page_style);
-                    if r.clicked {
-                        go_to = true;
-                    }
-                    if r.closed {
-                        leave_page = true;
-                    }
-                    ui.separator();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let page_style = tabs::TabStyle::for_window(ui);
+                        let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
+                        let selected = self.view == View::Profiles;
+                        // The selected page's tab carries the close button.
+                        let r = tabs::tab(ui, "Profiles", selected, !self.about, selected, &page_style);
+                        if r.clicked {
+                            go_to = true;
+                        }
+                        if r.closed {
+                            leave_page = true;
+                        }
+                        // The same space (the item spacing is off) on each side of the + button: before it, and from it
+                        // to the divider, whose line is in the middle of its width.
+                        const AROUND_PLUS: f32 = 6.0;
+                        ui.add_space(AROUND_PLUS);
+                        if ui.button("+").on_hover_text("New connection").clicked() {
+                            self.picker = Some(Picker::new(&self.lib, self.pages.selected));
+                        }
+                        ui.add(egui::Separator::default().spacing(AROUND_PLUS * 2.0));
+                        ui.spacing_mut().item_spacing.x = gap;
                         egui::ScrollArea::horizontal().id_salt("tab-scroll").auto_shrink([false, true]).show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                if ui.button("+").on_hover_text("New connection").clicked() {
-                                    self.picker = Some(Picker::new(&self.lib, self.pages.selected));
-                                }
                                 let mut close = None;
                                 let tab_style = tabs::TabStyle::over(ui, Colors::by_name(&self.active_prefs().colors, !ui.visuals().dark_mode).background);
                                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -1239,8 +1350,6 @@ impl eframe::App for App {
                 }
                 if leave_page {
                     self.view = View::Terminal;
-                    // Closing the page is closing it: it opens at the list again, not where it was.
-                    self.pages.show_list();
                 }
             });
         });
@@ -1271,7 +1380,6 @@ impl eframe::App for App {
         // When the last tab goes (closed here, or by the host), there is nothing to show but the list.
         if self.sessions.is_empty() && self.had_sessions {
             self.view = View::Profiles;
-            self.pages.page = Page::List;
         }
         if self.sessions.is_empty() {
             // The next tab starts at the terminal's own size and must be fitted to the window, not
@@ -1280,6 +1388,7 @@ impl eframe::App for App {
             self.last_cell = (0, 0);
         }
         self.had_sessions = !self.sessions.is_empty();
+        self.track_title(&ctx);
 
         match self.view {
             // Over the top of whichever of the two was showing, which carries on underneath.
@@ -1288,7 +1397,10 @@ impl eframe::App for App {
                 egui::CentralPanel::default().frame(page).show(ui, |ui| self.about_body(ui));
             }
             View::Terminal => {
-                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.central(ui));
+                // With no connection open there is no screen to paint, so the body takes the window's own colour
+                // (light or dark) and not the bare black behind everything.
+                let frame = if self.sessions.is_empty() { egui::Frame::new().fill(ui.visuals().window_fill) } else { egui::Frame::NONE };
+                egui::CentralPanel::default().frame(frame).show(ui, |ui| self.central(ui));
             }
             View::Profiles => {
                 // The page shares the selected tab's colour, so the tab and the page read as one.
@@ -1299,10 +1411,15 @@ impl eframe::App for App {
 
         self.picker_window(&ctx);
         self.list_dialogs(&ctx);
+        // Set-Up opens on top of the profile's pop-up, so it is drawn after it.
+        self.edit_window(&ctx);
+        self.settings_window(&ctx);
         self.offer_window(&ctx);
         self.connecting_window(&ctx);
         self.check_quit(&ctx);
         self.confirm_window(&ctx);
+        self.options_window(&ctx);
+        self.zoom_note(&ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 }

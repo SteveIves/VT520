@@ -76,18 +76,21 @@ wrong with the download (the checksums are there to check that). What you will s
   and user for SSH and Telnet; port, speed, word size, parity and stop bits for a serial line; the
   program, arguments and start folder for a local shell), its own Set-Up and its own Preferences. Add, rename, copy and delete them
   there. The **+** button opens a list of profiles to start a connection from in a new tab. New profiles
-  start as a copy of the defaults, which have their own Set-Up and Preferences pages on the Profiles tab.
+  start as a copy of the defaults, which have their own Preferences and Set-Up, opened with the New profile settings button at the bottom of the Profiles tab.
 - **VT520 Set-Up.** The Set-Up pages (display, general, communications, keyboard, and so on) are
   reproduced for each profile. Changes apply to its open tabs and are saved at once, and the factory
-  defaults can be restored. The Set-Up key opens the page for the profile of the current tab.
+  defaults can be restored. The Set-Up key opens the Set-Up of the profile of the current tab.
 - **Preferences**, also per profile: how the terminal follows window resizing (scale the font, or
   change rows and columns as PuTTY does), screen colour, ANSI colours (the 16 colours, the 256-colour palette and
   true colour, switched off for the strict monochrome look), the terminal type announced to the host, a custom TrueType or BDF font, UTF-8 decoding,
   closing tabs when the host disconnects, and logging of host traffic.
-- **Light and dark mode.** A small sun/moon button to the right of the Profiles tab switches the
+- **Light and dark mode.** A small sun/moon button at the right end of the tab strip switches the
   whole window between the two. In light mode the terminal screens turn from light text on black to
   dark text on a pale screen of the profile's colour. The choice is remembered; until you make one the
   app follows the system setting.
+- **Zoom and program options.** The − and + buttons (or Ctrl and - or +, and Ctrl and 0 to go back to 100%) make
+  the whole window's text and controls smaller or larger, and the zoom is remembered. The cog button opens the
+  program options: launching every connection in a single window, and whether to start with the Profiles list showing.
 - **About.** The (i) button at the right end of the tab strip shows the version, a short description,
   links to the documentation, to report a problem or request a feature (each opens a new issue with the right label and type) and to the repository, the copyright, and the licence text. Close (or Enter or
   Escape) dismisses it; until then the rest of the window is disabled.
@@ -113,11 +116,10 @@ the first being the program, so `pwsh -NoLogo` also works.)
 to add to Arguments. `~` means your home folder (`~/src` works), and quotes around the path are dropped.
 Empty means wherever this app was started. A folder that does not exist is reported when you connect.
 
-Prompt tools such as Oh My Posh, Starship and Clink assume a modern terminal: they draw Nerd Font icons
-and Powerline shapes whose width the terminal and Windows can disagree about, and they redraw the input
-line using cursor positions based on their own idea of those widths. In a VT520 emulator the result can
-be a misplaced prompt or extra blank space. The simple fix is to start the shell without them, which
-gives the shell's own default prompt:
+Prompt tools such as Oh My Posh, Starship and Clink work, now that ANSI colours are shown, so the starter
+profiles start the shell as it is. They draw Nerd Font icons and Powerline shapes, so set a TrueType Nerd
+Font in Preferences if you want the icons to display. If a prompt is ever misplaced, or you want the
+shell's own plain prompt, start the shell without them:
 
 | Shell | Arguments | What it skips |
 |-------|-----------|---------------|
@@ -125,11 +127,10 @@ gives the shell's own default prompt:
 | `cmd.exe` | `/D` | the AutoRun commands, which is how Clink (and so Oh My Posh in `cmd`) gets loaded. |
 
 For example, a profile with Program `pwsh`, Arguments `-NoLogo -NoProfile` and Start in `~/src` opens a
-plain `PS C:\Users\you\src>` prompt. Use a profile with no arguments where you want your usual prompt, and set a
-TrueType Nerd Font in Preferences if you want its icons to display.
+plain `PS C:\Users\you\src>` prompt. A profile with no arguments gives your usual prompt.
 
-On Windows, the first time the app runs it creates two such profiles, **Command Prompt** (`cmd.exe /D`) and
-**PowerShell** (`pwsh.exe -NoProfile`, or `powershell.exe -NoProfile` if PowerShell 7 is not installed).
+On Windows, the first time the app runs it creates two such profiles, **Command Prompt** (`cmd.exe`) and
+**PowerShell** (`pwsh.exe`, or `powershell.exe` if PowerShell 7 is not installed), both with no arguments.
 Elsewhere (Linux and macOS) it creates one **Bash** profile, with no arguments and no start folder.
 They are ordinary profiles, so edit or delete them as you like. On Windows, when the app finds WSL with at
 least one distribution installed, it also adds a **WSL** profile that uses the default distribution; it does

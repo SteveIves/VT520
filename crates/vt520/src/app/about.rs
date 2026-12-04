@@ -1,5 +1,5 @@
 //! The About view: what fills the main area, over whatever tab or page was showing, after the (i)
-//! button next to the light/dark switch is pressed. Nothing else in the window works until Close
+//! button at the right end of the tab strip is pressed. Nothing else in the window works until Close
 //! (or Enter or Escape) dismisses it, and it is never restored when the app starts again.
 
 use super::*;
@@ -14,7 +14,10 @@ const COPYRIGHT: &str = "\u{a9} 2026 Steve Ives. Released under the BSD 2-Clause
 /// The licence, as shipped in the repository's `LICENSE.md`.
 const LICENSE: &str = include_str!("../../../../LICENSE.md");
 /// Width of the column the text sits in, which the right-justified Close button aligns to.
-const WIDTH: f32 = 460.0;
+const WIDTH: f32 = 600.0;
+/// Text sizes, in points: the default is too small to read comfortably here.
+const BODY_SIZE: f32 = 17.0;
+const LICENSE_SIZE: f32 = 14.0;
 
 /// A new issue started from one of the templates in `.github/ISSUE_TEMPLATE`, which set its label and type.
 fn new_issue_url(template: &str) -> String {
@@ -41,32 +44,40 @@ impl App {
         let ctx = ui.ctx().clone();
         // Room left for the licence once the rest is drawn, so that Close is still on screen in a small window.
         let available = ui.available_height();
-        let license_height = (available - 400.0).clamp(80.0, 260.0);
+        let license_height = (available - 440.0).clamp(80.0, 260.0);
         // Enter is the default button, Close; Escape is Cancel, which here is the same thing.
         let mut close = dialog::enter_pressed(&ctx) | dialog::escape_pressed(&ctx);
         ui.vertical_centered(|ui| {
             ui.add_space(32.0);
             ui.allocate_ui_with_layout(Vec2::new(WIDTH, available), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-                ui.label(egui::RichText::new("VT520").size(32.0).strong());
-                ui.label(format!("Version {}", crate::VERSION));
+                ui.label(egui::RichText::new("VT520").size(40.0).strong());
+                ui.label(egui::RichText::new(format!("Version {}", crate::VERSION)).size(BODY_SIZE));
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(8.0);
-                ui.label(DESCRIPTION);
+                ui.label(egui::RichText::new(DESCRIPTION).size(BODY_SIZE));
                 ui.add_space(12.0);
-                ui.hyperlink_to("Documentation", DOCUMENTATION);
-                ui.hyperlink_to("Report a problem", new_issue_url(BUG_TEMPLATE));
-                ui.hyperlink_to("Request a feature", new_issue_url(FEATURE_TEMPLATE));
-                ui.hyperlink_to("GitHub repository", REPOSITORY);
+                // Two columns: the places to read, then the places to write to.
+                let link = |ui: &mut egui::Ui, text: &str, url: String| {
+                    ui.hyperlink_to(egui::RichText::new(text).size(BODY_SIZE), url);
+                };
+                egui::Grid::new("about-links").num_columns(2).spacing([48.0, 8.0]).show(ui, |ui| {
+                    link(ui, "Documentation", DOCUMENTATION.to_string());
+                    link(ui, "Request a feature", new_issue_url(FEATURE_TEMPLATE));
+                    ui.end_row();
+                    link(ui, "GitHub Repository", REPOSITORY.to_string());
+                    link(ui, "Report a problem", new_issue_url(BUG_TEMPLATE));
+                    ui.end_row();
+                });
                 ui.add_space(12.0);
-                ui.weak(COPYRIGHT);
+                ui.label(egui::RichText::new(COPYRIGHT).size(LICENSE_SIZE).weak());
                 ui.add_space(8.0);
-                ui.strong("License");
+                ui.label(egui::RichText::new("License").size(BODY_SIZE).strong());
                 egui::Frame::new().fill(ui.visuals().extreme_bg_color).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
                     ui.set_width(WIDTH - 16.0);
                     egui::ScrollArea::vertical().max_height(license_height).auto_shrink([false, true]).show(ui, |ui| {
                         for paragraph in license_paragraphs(LICENSE) {
-                            ui.label(egui::RichText::new(paragraph).small());
+                            ui.label(egui::RichText::new(paragraph).size(LICENSE_SIZE));
                             ui.add_space(4.0);
                         }
                     });

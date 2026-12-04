@@ -96,6 +96,10 @@ pub const DEFAULT_TERMINAL_TYPE: &str = "vt520";
 /// Terminal types offered in Preferences. `vt525` is the colour VT520 and has 8 colours in terminfo;
 /// `xterm-256color` promises 256 colours but also xterm features this emulator lacks.
 pub const TERMINAL_TYPES: [&str; 3] = ["vt520", "vt525", "xterm-256color"];
+/// Font heights offered in Preferences, in pixels at 100% display scaling.
+pub const FONT_HEIGHTS: [usize; 14] = [8, 10, 12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64];
+/// Magnifications offered for a BDF font.
+pub const BDF_SCALES: [usize; 6] = [1, 2, 3, 4, 5, 6];
 pub const MIN_FONT_HEIGHT: usize = 8;
 pub const MAX_FONT_HEIGHT: usize = 64;
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
@@ -104,6 +108,14 @@ pub const MAX_SCROLLBACK_LINES: usize = 100_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_font_height_list_fits_the_limits_and_includes_the_default() {
+        assert!(FONT_HEIGHTS.windows(2).all(|w| w[0] < w[1]), "sorted, no repeats");
+        assert!(FONT_HEIGHTS.iter().all(|h| (MIN_FONT_HEIGHT..=MAX_FONT_HEIGHT).contains(h)));
+        assert_eq!(Prefs::default().font_height, 16);
+        assert!(FONT_HEIGHTS.contains(&Prefs::default().font_height));
+    }
 
     #[test]
     fn the_terminal_type_falls_back_to_vt520_when_it_is_unusable() {
