@@ -70,7 +70,7 @@ impl WindowState {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
     pub window: Option<WindowState>,
@@ -85,6 +85,15 @@ pub struct State {
     /// The user's choice of light (`true`) or dark (`false`) mode; none until they make one, which
     /// leaves the app following the system.
     pub light_mode: Option<bool>,
+    /// A launch while the app is running opens in a tab of that window instead of a new window (on by default). Applies
+    /// from the next start, and is read before the window exists, so it lives here and not in Preferences.
+    pub single_instance: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { window: None, last_profile: None, recent_profiles: Vec::new(), wsl_profile_done: false, light_mode: None, single_instance: true }
+    }
 }
 
 /// How many recent profiles are kept.
@@ -260,6 +269,7 @@ mod tests {
             recent_profiles: vec![7, 2],
             wsl_profile_done: true,
             light_mode: Some(true),
+            single_instance: false,
         };
         state.save(&path).unwrap();
         assert_eq!(State::load(&path), state);

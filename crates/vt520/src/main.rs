@@ -16,6 +16,7 @@ mod secrets;
 mod selection;
 mod session;
 mod settings_ui;
+mod single_instance;
 mod ssh;
 mod ssh_config;
 mod state;
@@ -116,9 +117,13 @@ fn main() -> eframe::Result {
     }
     #[cfg(unix)]
     detach_from_shell();
+    // With the option on, a launch while the app is already running goes to that window instead.
+    let launch_profile = profile_argument(std::env::args().skip(1));
+    if state::State::load(&app::config_dir().join("state.json")).single_instance && single_instance::forward(&app::config_dir(), launch_profile.as_deref()) {
+        return Ok(());
+    }
     // One identity for the taskbar button, the Jump List and the shortcut it was pinned from.
     jumplist::init();
-    let launch_profile = profile_argument(std::env::args().skip(1));
     // The same picture as the one embedded in the Windows executable, so the window, taskbar and
     // title bar agree with Explorer (and other systems, which cannot embed it, get it too).
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("the icon is a PNG");

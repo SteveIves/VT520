@@ -396,9 +396,17 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
 <h3 id="profiles-jumplist">Recent profiles on the Windows taskbar</h3>
 <p>
   On Windows, right-click VT520's button on the taskbar (or its Start menu entry) to see a <strong>Recent profiles</strong>
-  list: the last ten profiles you connected, the most recent first. Choosing one opens a new VT520 window and connects
-  that profile, just as <strong>Connect</strong> does. A profile you have deleted is dropped from the list.
+  list: the last ten profiles you connected, the most recent first. Choosing one connects that profile in a new tab of the running window (or opens a new VT520 window if
+  <em>Launch all connections in a single window</em> is off or VT520 is not running), just as <strong>Connect</strong> does. A profile you have deleted is dropped from the list.
   To take an entry off the list, right-click it and choose <strong>Remove from this list</strong>.
+</p>
+<p>
+  The <strong>Launch all connections in a single window</strong> checkbox at the bottom of the Profiles list, on by
+  default, applies to the whole app rather than to any one profile. While it is on, starting VT520 again (from a Jump
+  List entry, a shortcut or <code>vt520.exe --profile &lt;name or id&gt;</code>) connects that profile in a new tab of the
+  window that is already open and brings it forward; with no profile it just brings the window forward. If a pop-up is
+  open the request waits until it is closed. Turn it off to get a new window for every launch. It takes effect the next
+  time VT520 starts.
 </p>
 <p>
   The same thing works from any shortcut or command line: <code>vt520.exe --profile &lt;name or id&gt;</code>. If there is
@@ -701,7 +709,8 @@ sudo dnf install ./vt520-&lt;version&gt;-linux-x86_64.rpm</code></pre>
     <tr><td><code>profiles.json</code></td><td>The saved profiles, each with the Set-Up values that differ from the factory settings and its Preferences. Passwords are not in it; they are in the system credential store.</td></tr>
     <tr><td><code>default-settings.json</code></td><td>The Set-Up that new profiles start from.</td></tr>
     <tr><td><code>default-preferences.json</code></td><td>The Preferences that new profiles start from.</td></tr>
-    <tr><td><code>state.json</code></td><td>Not a setting: where the window was, its size, whether it was maximised, the theme, and the profile used last.</td></tr>
+    <tr><td><code>state.json</code></td><td>Where the window was, its size, whether it was maximised, the theme, the profile used last, and whether to launch all connections in a single window.</td></tr>
+    <tr><td><code>instance.json</code></td><td>Written while VT520 is running, so that a second launch can find it (see <em>Launch all connections in a single window</em>). Safe to delete.</td></tr>
     <tr><td><code>trace.log</code></td><td>Host traffic, only if you turned on <em>Log host traffic</em>.</td></tr>
     <tr><td><code>font.bdf</code></td><td>Optional: a BDF bitmap font to use instead of the built-in one.</td></tr>
   </tbody>
