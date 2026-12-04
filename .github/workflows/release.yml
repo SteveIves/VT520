@@ -132,7 +132,12 @@ jobs:
           - { arch: x86_64, runner: ubuntu-22.04 }
           - { arch: aarch64, runner: ubuntu-22.04-arm }
     runs-on: ${{ matrix.runner }}
-    container: rockylinux:9
+    container:
+      image: rockylinux:9
+      env:
+        # The image does not set PATH, so the runner thinks it is empty and replaces it with just the
+        # directory a step adds (~/.cargo/bin), after which bash cannot be found.
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
