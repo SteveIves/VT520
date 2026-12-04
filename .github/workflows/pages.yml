@@ -1,0 +1,37 @@
+name: Pages
+
+# Publishes the user guide in site/ at https://steveives.github.io/VT520/. It runs when the guide changes
+# on master, or from the Actions tab (Run workflow). GitHub Pages must be set to deploy from GitHub
+# Actions once, under Settings, Pages, Build and deployment, Source. See docs/SITE.md.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

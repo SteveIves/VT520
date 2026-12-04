@@ -34,3 +34,9 @@ which `build.rs` then uses as it is; releases and their tags are made by that wo
   profiles, and any new ones). The user dislikes TOML.
 - Use `serde_json`. The existing embedded data catalogue (`crates/vt520-setup/data/setup.toml`) is
   source data compiled into the program, not a user file, and has not been converted.
+
+## User documentation
+
+The user guide is the single page `site/index.html`, published to GitHub Pages by
+`.github/workflows/pages.yml` (see `docs/SITE.md`). When you change something a user can see or do (a
+Preferences option, a button's name, a connection type, a key), update the page in the same change.
