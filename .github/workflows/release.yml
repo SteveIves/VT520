@@ -98,10 +98,10 @@ jobs:
           wix build -arch ${{ matrix.arch }} -ext WixToolset.UI.wixext `
             -d Version=$env:VERSION -d ExePath=target/release/vt520.exe -d IconPath=crates/vt520/assets/icon.ico `
             -d LicenseRtf="$env:RUNNER_TEMP/license.rtf" `
-            packaging/windows/vt520.wxs -o "dist/vt520-$env:VERSION-${{ matrix.arch }}.msi"
+            packaging/windows/vt520.wxs -o "dist/vt520-$env:VERSION-windows-${{ matrix.arch }}.msi"
       - name: Install it, run it, and uninstall it
         run: |
-          $msi = (Resolve-Path "dist/vt520-$env:VERSION-${{ matrix.arch }}.msi").Path
+          $msi = (Resolve-Path "dist/vt520-$env:VERSION-windows-${{ matrix.arch }}.msi").Path
           $exe = "$env:ProgramFiles\VT520\vt520.exe"
           $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:RUNNER_TEMP\install.log`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 60; throw "install failed: $($p.ExitCode)" }
@@ -165,8 +165,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-22.04 }
-          - { arch: aarch64, runner: ubuntu-22.04-arm }
+          # deb_arch is the name Debian gives the architecture.
+          - { arch: x86_64, deb_arch: amd64, runner: ubuntu-22.04 }
+          - { arch: aarch64, deb_arch: arm64, runner: ubuntu-22.04-arm }
     runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -193,6 +194,9 @@ jobs:
           cargo deb -p vt520 --no-build --deb-version "$VERSION" --output dist/
           # gzip, not the default zstd, so that older RPM-based distributions can read it.
           cargo generate-rpm -p crates/vt520 --arch ${{ matrix.arch }} --payload-compress gzip --set-metadata "version = \"$VERSION\"" -o dist/
+          # Say Linux in the file names, as the Windows and macOS packages say theirs.
+          mv "dist/vt520_${VERSION}_${{ matrix.deb_arch }}.deb" "dist/vt520-$VERSION-linux-${{ matrix.deb_arch }}.deb"
+          mv "dist/vt520-$VERSION-1.${{ matrix.arch }}.rpm" "dist/vt520-$VERSION-linux-${{ matrix.arch }}.rpm"
           ls -l dist
           dpkg-deb --info dist/*.deb
           dpkg-deb --contents dist/*.deb
