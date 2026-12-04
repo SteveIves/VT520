@@ -28,8 +28,7 @@ other places that describe the same things are the README and `docs/KEYBOARD.md`
 
 ## The pictures
 
-All are 832 x 612 screenshots of the window (cropped to the part that matters where the rest was empty), with
-the app's built-in dark theme unless the name says otherwise. They show made-up profiles with `example.com`
+All are screenshots of the window, 832 pixels wide, with the app's built-in dark theme unless the name says otherwise. The Set-Up picture is wider, so that the menu tabs fit on one row, and the pictures of pop-ups are taken in a taller window so that the whole pop-up shows. They show made-up profiles with `example.com`
 host names and a small local Telnet server sending the demo screen, so nothing on a real machine appears in them.
 Replace one by saving a new picture over the file; the page refers to them by name.
 

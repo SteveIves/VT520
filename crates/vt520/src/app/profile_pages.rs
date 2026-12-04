@@ -508,7 +508,7 @@ impl App {
             }
         }
         let room = (ctx.content_rect().width() - 80.0).max(320.0);
-        let height = (ctx.content_rect().height() - 220.0).clamp(120.0, 560.0);
+        let height = (ctx.content_rect().height() - 220.0).clamp(120.0, 800.0);
         let mut open = false;
         let (mut endpoint_changed, mut setup_changed, mut prefs_changed) = (false, false, false);
         {
