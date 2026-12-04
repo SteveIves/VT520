@@ -87,6 +87,9 @@ wrong with the download (the checksums are there to check that). What you will s
   whole window between the two. In light mode the terminal screens turn from light text on black to
   dark text on a pale screen of the profile's colour. The choice is remembered; until you make one the
   app follows the system setting.
+- **About.** The (i) button at the right end of the tab strip shows the version, a short description,
+  links to the documentation, to report a problem or request a feature (each opens a new issue with the right label and type) and to the repository, the copyright, and the licence text. Close (or Enter or
+  Escape) dismisses it; until then the rest of the window is disabled.
 - **Everyday conveniences.** Selecting text copies it to the clipboard and right-click pastes.
   When a host drops a connection the tab offers Enter to reconnect or Escape to close it.
 

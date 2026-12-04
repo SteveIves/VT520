@@ -1,5 +1,6 @@
 //! The application window: tabs of sessions, the Profiles page, the status line.
 
+mod about;
 mod profile_pages;
 
 use crate::dialog;
@@ -103,6 +104,8 @@ pub struct App {
     /// A connection being opened on a background thread, started from the picker.
     pending: Option<Pending>,
     notice: Option<String>,
+    /// The About view is showing over the main area. Not remembered between runs.
+    about: bool,
     // Window fitting.
     /// Screen size in points minus the central area: what the window adds around the terminal.
     chrome: Vec2,
@@ -211,6 +214,7 @@ impl App {
             offers: Vec::new(),
             pending: None,
             notice,
+            about: false,
             chrome: Vec2::new(16.0, 90.0),
             last_win: (0, 0),
             last_grid: (0, 0),
@@ -402,7 +406,7 @@ impl App {
 
     /// A pop-up dialog is open: it is modal, so the terminal must not see the keyboard.
     fn modal_open(&self) -> bool {
-        self.confirm.is_some() || self.picker.is_some() || self.pending.is_some() || self.pages.dialog.is_some() || !self.offers.is_empty()
+        self.confirm.is_some() || self.picker.is_some() || self.pending.is_some() || self.pages.dialog.is_some() || !self.offers.is_empty() || self.about
     }
 
     fn handle_input(&mut self, ctx: &egui::Context) {
@@ -955,11 +959,18 @@ impl eframe::App for App {
         egui::Panel::top("tabs").frame(strip).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.horizontal(|ui| {
+                // Under the About view nothing in the strip works.
+                if self.about {
+                    ui.disable();
+                }
                 let mut go_to = false;
                 let mut leave_page = false;
                 // The Profiles page is a tab at the right end; the open connections fill the rest.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Right of the Profiles tab: the light/dark switch.
+                    // Right of the Profiles tab: the light/dark switch, and right of that About.
+                    if tabs::about_button(ui, self.about).clicked() {
+                        self.about = true;
+                    }
                     let light = !ui.visuals().dark_mode;
                     if tabs::theme_button(ui, light).clicked() {
                         self.set_light_mode(ui.ctx(), !light);
@@ -969,7 +980,7 @@ impl eframe::App for App {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let selected = self.view == View::Profiles;
                     // The selected page's tab carries the close button.
-                    let r = tabs::tab(ui, "Profiles", selected, true, selected, &page_style);
+                    let r = tabs::tab(ui, "Profiles", selected, !self.about, selected, &page_style);
                     if r.clicked {
                         go_to = true;
                     }
@@ -992,7 +1003,7 @@ impl eframe::App for App {
                                         label.push_str(" (closed)");
                                     }
                                     let selected = self.view == View::Terminal && i == self.active;
-                                    let r = tabs::tab(ui, &label, selected, true, true, &tab_style);
+                                    let r = tabs::tab(ui, &label, selected, !self.about, true, &tab_style);
                                     if r.clicked {
                                         self.active = i;
                                         self.view = View::Terminal;
@@ -1054,6 +1065,11 @@ impl eframe::App for App {
         self.had_sessions = !self.sessions.is_empty();
 
         match self.view {
+            // Over the top of whichever of the two was showing, which carries on underneath.
+            _ if self.about => {
+                let page = egui::Frame::new().fill(ui.visuals().window_fill).inner_margin(egui::Margin::same(12));
+                egui::CentralPanel::default().frame(page).show(ui, |ui| self.about_body(ui));
+            }
             View::Terminal => {
                 egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.central(ui));
             }

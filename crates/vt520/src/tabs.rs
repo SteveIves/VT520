@@ -90,12 +90,12 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, enabled: bool, closable: bo
     let mut out = TabResult { clicked: enabled && body.clicked(), closed: false, response: None };
     if closable {
         let x_rect = Rect::from_center_size(egui::pos2(rect.right() - PAD_X + 2.0, top + shape.height() / 2.0), Vec2::splat(CLOSE_W - 2.0));
-        let x = ui.interact(x_rect, id.with("close"), Sense::click());
+        let x = ui.interact(x_rect, id.with("close"), if enabled { Sense::click() } else { Sense::hover() });
         if x.hovered() {
             ui.painter().rect_filled(x_rect, 3.0, style.border);
         }
         ui.painter().text(x_rect.center(), egui::Align2::CENTER_CENTER, "\u{d7}", font, color);
-        out.closed = x.on_hover_text("Close").clicked();
+        out.closed = enabled && x.on_hover_text("Close").clicked();
         out.clicked &= !out.closed;
     }
     out.response = Some(body);
@@ -111,7 +111,7 @@ pub fn theme_button(ui: &mut Ui, light: bool) -> egui::Response {
     if response.hovered() {
         ui.painter().rect_filled(rect, 4.0, v.weak_bg_fill);
     }
-    let (c, color) = (rect.center(), v.fg_stroke.color);
+    let (c, color) = (rect.center(), if ui.is_enabled() { v.fg_stroke.color } else { ui.visuals().weak_text_color() });
     let painter = ui.painter();
     if light {
         // A crescent: a disc with a bite taken out of it by one in the colour of the background.
@@ -125,5 +125,22 @@ pub fn theme_button(ui: &mut Ui, light: bool) -> egui::Response {
             painter.line_segment([c + dir * 6.0, c + dir * 9.0], Stroke::new(1.5, color));
         }
     }
+    response
+}
+
+/// The About button: an "i" in a circle, drawn with shapes like the light/dark switch. It looks
+/// pressed while the About view is showing.
+pub fn about_button(ui: &mut Ui, showing: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    let response = response.on_hover_text("About VT520");
+    let v = ui.style().interact(&response);
+    if response.hovered() || showing {
+        ui.painter().rect_filled(rect, 4.0, v.weak_bg_fill);
+    }
+    let (c, color) = (rect.center(), if ui.is_enabled() { v.fg_stroke.color } else { ui.visuals().weak_text_color() });
+    let painter = ui.painter();
+    painter.circle_stroke(c, 8.5, Stroke::new(1.5, color));
+    painter.circle_filled(c + Vec2::new(0.0, -4.0), 1.3, color);
+    painter.line_segment([c + Vec2::new(0.0, -1.0), c + Vec2::new(0.0, 4.5)], Stroke::new(2.0, color));
     response
 }
