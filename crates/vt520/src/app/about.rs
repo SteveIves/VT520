@@ -1,5 +1,5 @@
 //! The About view: what fills the main area, over whatever tab or page was showing, after the (i)
-//! button next to the light/dark switch is pressed. Nothing else in the window works until Close
+//! button at the right end of the tab strip is pressed. Nothing else in the window works until Close
 //! (or Enter or Escape) dismisses it, and it is never restored when the app starts again.
 
 use super::*;

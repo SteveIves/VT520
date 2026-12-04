@@ -247,17 +247,17 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 
 <h2 id="window">The window <a class="top" href="#">Top</a></h2>
 
-<p>The first time VT520 starts, it opens on the Profiles list.</p>
+<p>VT520 starts on the Profiles list (unless <em>Show profile list on startup</em> is turned off in the Program options, described below).</p>
 
 <figure>
-  <img src="images/profiles-dark.png" alt="The VT520 window showing the Profiles list: Build server (SSH), Command Prompt (Local), Lab instrument (Serial), Legacy host (Telnet), PowerShell (Local) and WSL, with buttons New, Edit, Rename, Copy, Delete and Connect.">
+  <img src="images/profiles-dark.png" alt="The VT520 window showing the Profiles list: Build server (SSH), Command Prompt (Local), Lab instrument (Serial), Legacy host (Telnet), PowerShell (Local) and WSL, with buttons New, Edit, Rename, Copy, Delete and Connect, and New profile settings.">
   <figcaption>The Profiles list, which is where the app starts. The profiles shown here are examples.</figcaption>
 </figure>
 
 <p>Along the top is the tab strip:</p>
 <ul>
   <li>The <strong>Profiles</strong> tab at the left end brings back the list of profiles.</li>
-  <li><strong>+</strong>, next to it and left of the divider, opens the <a href="#connecting">New connection</a> list, to start a connection in
+  <li><strong>+</strong>, next to it, opens the <a href="#connecting">New connection</a> list, to start a connection in
     a new tab.</li>
   <li>One <strong>tab for each open connection</strong>, named after its profile. A tab whose host has hung up is
     marked <em>(closed)</em>. The <strong>&times;</strong> on a tab closes it. While a connection's tab is showing, its
@@ -289,7 +289,7 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
   connection is shown in red.
 </p>
 <p>
-  The window remembers where you left it, and its size, and the profile you used last.
+  The window remembers where you left it, its size, the zoom, and the profile you used last.
 </p>
 
 
@@ -340,8 +340,8 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 </figure>
 
 <p>
-  The <strong>Edit profile</strong> pop-up holds the details of what the profile connects to. At its foot,
-  its <a href="#preferences">Preferences</a> follow below, and its <strong>VT520 settings</strong> button opens the
+  The <strong>Edit profile</strong> pop-up holds the details of what the profile connects to, with the profile's
+  <a href="#preferences">Preferences</a> below them. Its <strong>VT520 settings</strong> button, at the foot, opens the
   profile's own <a href="#setup">Set-Up</a> on top of it. Every change is saved at once, and applies to the
   profile's open tabs. Use <strong>Close</strong> (or <kbd>Enter</kbd> or <kbd>Escape</kbd>) to finish.
 </p>
@@ -429,7 +429,7 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 
 <h4>Remembering a password</h4>
 <p>
-  The <strong>Password</strong> box on an SSH profile's Details page saves a password for that user, host and port, to be
+  The <strong>Password</strong> box in an SSH profile's Edit pop-up saves a password for that user, host and port, to be
   used only if the host does not accept your keys. It is kept in the system's credential store (Windows Credential
   Manager, the macOS Keychain, or the Linux Secret Service), <em>not</em> in the profile file. <strong>Clear</strong>
   forgets it. Typing a password at a prompt can offer to remember it too: after a successful login VT520 asks <em>Save
@@ -677,7 +677,7 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
 <p>
   <strong>Windows note.</strong> While a connected terminal has the keyboard, VT520 keeps Num Lock on (so the keypad
   is numeric, and Num Lock itself becomes PF1) and <kbd>Alt</kbd>+<kbd>F4</kbd> is F14 rather than closing the
-  window. Use the window's close button instead. Everywhere else in the app, including the Profiles pages and dialogs,
+  window. Use the window's close button instead. Everywhere else in the app, including the Profiles list and dialogs,
   these keys behave as normal, and Num Lock is put back as it was.
 </p>
 <p>

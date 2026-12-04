@@ -88,6 +88,9 @@ wrong with the download (the checksums are there to check that). What you will s
   whole window between the two. In light mode the terminal screens turn from light text on black to
   dark text on a pale screen of the profile's colour. The choice is remembered; until you make one the
   app follows the system setting.
+- **Zoom and program options.** The − and + buttons (or Ctrl and - or +, and Ctrl and 0 to go back to 100%) make
+  the whole window's text and controls smaller or larger, and the zoom is remembered. The cog button opens the
+  program options: launching every connection in a single window, and whether to start with the Profiles list showing.
 - **About.** The (i) button at the right end of the tab strip shows the version, a short description,
   links to the documentation, to report a problem or request a feature (each opens a new issue with the right label and type) and to the repository, the copyright, and the licence text. Close (or Enter or
   Escape) dismisses it; until then the rest of the window is disabled.

@@ -39,7 +39,7 @@ Replace one by saving a new picture over the file; the page refers to them by na
 | `profiles-dark.png`, `profiles-light.png` | The Profiles list |
 | `new-profile.png` | The New profile dialog |
 | `new-connection.png` | The list the **+** button opens |
-| `profile-ssh.png`, `profile-serial.png`, `profile-local.png` | The Details section of a profile of each type |
+| `profile-ssh.png`, `profile-serial.png`, `profile-local.png` | The top of the Edit pop-up (what the profile connects to) for a profile of each type |
 | `setup.png` | The Set-Up pop-up (the defaults for new profiles) |
 | `preferences.png` | The Preferences, in the Edit pop-up (the defaults for new profiles) |
 | `about.png` | The About view |
