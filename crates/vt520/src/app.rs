@@ -660,6 +660,9 @@ impl App {
         let avail = ui.available_size();
         self.chrome = ctx.content_rect().size() - avail;
         if self.sessions.is_empty() {
+            // Whatever tab comes next starts at the terminal's own size and must be fitted to the window.
+            self.last_sessions = 0;
+            self.last_cell = (0, 0);
             return;
         }
         let mag = self.fit(&ctx, avail);
@@ -1066,6 +1069,12 @@ impl eframe::App for App {
         if self.sessions.is_empty() && self.had_sessions {
             self.view = View::Profiles;
             self.pages.page = Page::List;
+        }
+        if self.sessions.is_empty() {
+            // The next tab starts at the terminal's own size and must be fitted to the window, not
+            // taken for one that was already fitted.
+            self.last_sessions = 0;
+            self.last_cell = (0, 0);
         }
         self.had_sessions = !self.sessions.is_empty();
 
