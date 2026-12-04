@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The Windows installer. Built by .github/workflows/release.yml (see docs/RELEASING.md):
+
+    wix build -arch x64|arm64 -ext WixToolset.UI.wixext -d Version=0.9.57 -d ExePath=... -d IconPath=... -d LicenseRtf=... packaging/windows/vt520.wxs -o vt520.msi
+
+  UpgradeCode must never change: it is how a newer installer finds and replaces an older install.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="VT520" Manufacturer="Steve Ives" Version="$(Version)" UpgradeCode="da8b47bc-156e-4160-9f84-58ad58ff900d" Scope="perMachine" Language="1033">
+    <SummaryInformation Description="VT520 terminal emulator" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of VT520 is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/SteveIves/VT520" />
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(LicenseRtf)" />
+    <ui:WixUI Id="WixUI_Minimal" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="VT520" />
+    </StandardDirectory>
+
+    <!-- The program's settings live in %APPDATA%\SteveIves\vt520 and are left alone by uninstalling. -->
+    <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable">
+        <File Id="Vt520Exe" Source="$(ExePath)" KeyPath="yes" />
+      </Component>
+      <!-- The shortcut has its own component, keyed on a registry value under HKCU, as Windows Installer wants for a shortcut. -->
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+        <Shortcut Id="StartMenuShortcut" Name="VT520" Description="VT520 terminal emulator" Target="[INSTALLFOLDER]vt520.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU" Key="Software\SteveIves\vt520" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="VT520" Level="1">
+      <ComponentGroupRef Id="Program" />
+    </Feature>
+  </Package>
+</Wix>

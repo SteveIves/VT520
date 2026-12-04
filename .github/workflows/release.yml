@@ -1,0 +1,229 @@
+name: Release
+
+# Builds the installers and publishes a GitHub release. Start it from the Actions tab (Run workflow) or
+# with `gh workflow run release.yml`; nothing is typed by hand. The version is major.minor from
+# Cargo.toml and this run's number as the build number, and the release tag (v0.9.57) is made by the
+# last job, only when everything has been built and tested. With dry_run ticked (or run from a branch
+# other than master) the packages are built and tested and attached to the run, and nothing is published.
+# See docs/RELEASING.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and test the packages, but do not publish a release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VT520_BUILD: ${{ github.run_number }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Work out the version
+        id: v
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          major_minor=$(sed -n 's/^version = "\([0-9][0-9]*\.[0-9][0-9]*\)\.[0-9][0-9]*"$/\1/p' Cargo.toml | head -n 1)
+          if [ -z "$major_minor" ]; then
+            echo "::error::could not read the version from Cargo.toml"
+            exit 1
+          fi
+          if [ "$VT520_BUILD" -gt 65535 ]; then
+            echo "::error::the build number $VT520_BUILD does not fit in an MSI version (65535 at most)"
+            exit 1
+          fi
+          version="$major_minor.$VT520_BUILD"
+          publish=true
+          if [ "$DRY_RUN" = true ]; then
+            publish=false
+            echo "::notice::Dry run: nothing will be published."
+          elif [ "$GITHUB_REF" != refs/heads/master ]; then
+            publish=false
+            echo "::notice::Not run from master, so this is a dry run: nothing will be published."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Version $version, publish: $publish" >> "$GITHUB_STEP_SUMMARY"
+
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  windows:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest }
+          - { arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      WIX_VERSION: 5.0.2
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build -p vt520 --release --locked
+      - name: Check the version
+        shell: bash
+        run: |
+          out=$(./target/release/vt520.exe --version)
+          echo "$out"
+          [ "$out" = "VT520 $VERSION" ]
+      - name: Install WiX
+        run: |
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix extension add -g "WixToolset.UI.wixext/$env:WIX_VERSION"
+      - name: Build the MSI
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          ./packaging/windows/make-license-rtf.ps1 LICENSE.md "$env:RUNNER_TEMP/license.rtf"
+          wix build -arch ${{ matrix.arch }} -ext WixToolset.UI.wixext `
+            -d Version=$env:VERSION -d ExePath=target/release/vt520.exe -d IconPath=crates/vt520/assets/icon.ico `
+            -d LicenseRtf="$env:RUNNER_TEMP/license.rtf" `
+            packaging/windows/vt520.wxs -o "dist/vt520-$env:VERSION-${{ matrix.arch }}.msi"
+      - name: Install it, run it, and uninstall it
+        run: |
+          $msi = (Resolve-Path "dist/vt520-$env:VERSION-${{ matrix.arch }}.msi").Path
+          $exe = "$env:ProgramFiles\VT520\vt520.exe"
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:RUNNER_TEMP\install.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 60; throw "install failed: $($p.ExitCode)" }
+          if (-not (Test-Path $exe)) { throw "$exe was not installed" }
+          $out = (& $exe --version | Out-String).Trim()
+          Write-Host $out
+          if ($out -ne "VT520 $env:VERSION") { throw "wrong version: $out" }
+          if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\VT520.lnk")) { throw "no Start menu shortcut" }
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall failed: $($p.ExitCode)" }
+          if (Test-Path $exe) { throw "uninstalling left $exe behind" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-windows-${{ matrix.arch }}
+          path: dist/*.msi
+          if-no-files-found: error
+
+  linux:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    # The oldest image there is, so the program runs on older distributions (it needs the glibc it was built with).
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install system libraries
+        # serialport links libudev.
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the packaging tools
+        run: cargo install --locked cargo-deb --version =3.8.0 && cargo install --locked cargo-generate-rpm --version =0.21.1
+      - name: Build
+        run: cargo build -p vt520 --release --locked
+      - name: Check the version
+        run: test "$(./target/release/vt520 --version)" = "VT520 $VERSION"
+      - name: Build the DEB and the RPM
+        run: |
+          mkdir dist
+          cargo deb -p vt520 --no-build --deb-version "$VERSION" --output dist/
+          # gzip, not the default zstd, so that older RPM-based distributions can read it.
+          cargo generate-rpm -p crates/vt520 --arch ${{ matrix.arch }} --payload-compress gzip --set-metadata "version = \"$VERSION\"" -o dist/
+          ls -l dist
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+      - name: Install the DEB in a clean Ubuntu and run it
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:22.04 sh -c 'apt-get update -qq && apt-get install -y -qq /dist/*.deb && vt520 --version && test -f /usr/share/applications/vt520.desktop'
+      - name: Install the RPM in a clean Rocky Linux and run it
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:9 sh -c 'dnf install -y -q /dist/*.rpm && vt520 --version && test -f /usr/share/applications/vt520.desktop'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
+  macos:
+    # Best effort: never run on real Apple hardware by the maintainer. This only shows that it builds
+    # and starts.
+    needs: check
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build for Apple silicon and Intel
+        run: |
+          cargo build -p vt520 --release --locked --target aarch64-apple-darwin
+          cargo build -p vt520 --release --locked --target x86_64-apple-darwin
+          lipo -create -output target/vt520-universal target/aarch64-apple-darwin/release/vt520 target/x86_64-apple-darwin/release/vt520
+          lipo -info target/vt520-universal
+      - name: Make the disk image
+        run: |
+          mkdir dist
+          sh packaging/macos/make-dmg.sh "$VERSION" target/vt520-universal "dist/VT520-$VERSION-macos-universal.dmg"
+      - name: Open the disk image and run the program in it
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "dist/VT520-$VERSION-macos-universal.dmg"
+          out=$("$RUNNER_TEMP/dmg/VT520.app/Contents/MacOS/vt520" --version)
+          echo "$out"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          test "$out" = "VT520 $VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  publish:
+    needs: [check, tests, windows, linux, macos]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Publish the release
+        # This is what makes the tag, on the commit that was built.
+        run: |
+          sed "s/<version>/$VERSION/g" packaging/release-notes-header.md > notes.md
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --prerelease --title "VT520 $VERSION" --notes-file notes.md --generate-notes

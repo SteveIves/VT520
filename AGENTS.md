@@ -22,9 +22,11 @@ These apply to every pop-up dialog in `vt520`. Open every pop-up with `dialog::m
 ## Versioning
 
 The app's version is `major.minor.build`. Change major and minor by hand in the workspace
-`Cargo.toml` (`version = "0.9.0"`; its third number is unused). The build number is counted by
-`crates/vt520/build.rs` in the untracked `build-number.txt` and goes up whenever code changes and is
-built. `vt520::VERSION` holds the full string.
+`Cargo.toml` (`version = "0.9.0"`; its third number is unused). On a developer machine the build number is
+counted by `crates/vt520/build.rs` in the untracked `build-number.txt` and goes up whenever code changes and
+is built. The release workflow sets the `VT520_BUILD` environment variable to GitHub's run number instead,
+which `build.rs` then uses as it is; releases and their tags are made by that workflow, never by hand (see
+`docs/RELEASING.md`). `vt520::VERSION` holds the full string.
 
 ## File formats
 

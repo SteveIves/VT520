@@ -4,6 +4,9 @@
 //! uses has changed since the last build. The file is not tracked by git, so a fresh checkout
 //! starts again at 1.
 //!
+//! The release workflow sets `VT520_BUILD` to the number it has chosen; that number is used as it
+//! is, and the counter file is left alone.
+//!
 //! For Windows it also embeds the icon (`assets/icon.ico`) and the version in the executable, so
 //! Explorer, shortcuts and the taskbar show the icon without the program having to be running.
 
@@ -11,11 +14,18 @@ use std::path::PathBuf;
 
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("run by cargo")).join("..").join("..");
-    let file = root.join("build-number.txt");
-    let build = std::fs::read_to_string(&file).ok().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0) + 1;
-    if let Err(e) = std::fs::write(&file, format!("{build}\n")) {
-        println!("cargo:warning=could not save the build number: {e}");
-    }
+    println!("cargo:rerun-if-env-changed=VT520_BUILD");
+    let build = match std::env::var("VT520_BUILD") {
+        Ok(v) => v.trim().parse::<u64>().ok().filter(|n| (1..=65535).contains(n)).unwrap_or_else(|| panic!("VT520_BUILD must be a number from 1 to 65535, not {v:?}")),
+        Err(_) => {
+            let file = root.join("build-number.txt");
+            let build = std::fs::read_to_string(&file).ok().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0) + 1;
+            if let Err(e) = std::fs::write(&file, format!("{build}\n")) {
+                println!("cargo:warning=could not save the build number: {e}");
+            }
+            build
+        }
+    };
     println!("cargo:rustc-env=VT520_BUILD={build}");
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         embed_windows_resources(build);

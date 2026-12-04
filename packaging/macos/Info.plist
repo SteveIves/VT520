@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>VT520</string>
+    <key>CFBundleDisplayName</key>
+    <string>VT520</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.steveives.vt520</string>
+    <key>CFBundleExecutable</key>
+    <string>vt520</string>
+    <key>CFBundleIconFile</key>
+    <string>VT520</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.developer-tools</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright (c) 2026, Steve Ives. BSD 2-Clause License.</string>
+</dict>
+</plist>

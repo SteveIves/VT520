@@ -4,6 +4,8 @@ on:
   push:
     branches: [master]
   pull_request:
+  # Also run by the release workflow, so a release is only made from code that passes.
+  workflow_call:
 
 jobs:
   test:
@@ -11,7 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        experimental: [false]
+        include:
+          # Best effort: nobody has a Mac to try the program on, so a macOS failure is reported but
+          # does not make the run fail.
+          - os: macos-latest
+            experimental: true
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
     steps:
       - uses: actions/checkout@v7
       - name: Install system libraries (Linux)

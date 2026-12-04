@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/SteveIves/VT520/actions/workflows/ci.yml/badge.svg)](https://github.com/SteveIves/VT520/actions/workflows/ci.yml)
 [![Rust](https://img.shields.io/badge/rust-2024_edition-orange?logo=rust)](https://www.rust-lang.org/)
+[![Release](https://img.shields.io/github/v/release/SteveIves/VT520?include_prereleases)](https://github.com/SteveIves/VT520/releases)
 [![License](https://img.shields.io/badge/license-BSD_2--Clause-blue)](LICENSE.md)
 [![Platforms](https://img.shields.io/badge/CI_tested_on-Windows_%7C_Linux-lightgrey)](https://github.com/SteveIves/VT520/actions/workflows/ci.yml)
 
@@ -16,6 +17,37 @@ A software emulation of the DEC VT520 terminal, written in Rust. It is a tabbed 
 that behaves like a VT520 in VT mode (the ASCII emulations and the VT525 colour features are not
 included), driven from a PC keyboard, and it connects to modern hosts as well as old ones. Windows
 is the first target.
+
+## Installing
+
+Download the package for your system from the
+[Releases](https://github.com/SteveIves/VT520/releases) page. Releases are made by the project's
+[Release workflow](docs/RELEASING.md); each has a `SHA256SUMS` file to check the downloads against.
+
+| System | Package | Install |
+|---|---|---|
+| Windows (x64 or ARM64) | `.msi` | Double-click it. |
+| Debian, Ubuntu (amd64 or arm64) | `.deb` | `sudo apt install ./vt520_<version>_amd64.deb` |
+| Fedora, RHEL, openSUSE (x86_64 or aarch64) | `.rpm` | `sudo dnf install ./vt520-<version>-1.x86_64.rpm` |
+| macOS (Apple silicon or Intel) | `.dmg` | Open it and drag VT520 to Applications. |
+
+### These packages are not signed
+
+Signing needs certificates that cost money, which this project does not have, so the packages are
+**not signed** and your system will warn you about that. This is expected, and not a sign that anything is
+wrong with the download (the checksums are there to check that). What you will see:
+
+- **Windows.** SmartScreen says **"Windows protected your PC"**: choose **More info**, then **Run anyway**.
+  The installer's administrator prompt says the publisher is **Unknown**.
+- **macOS (best-effort).** macOS support is best-effort: the app is built and started on a build server, but has
+  not been tried on a real Mac, so expect rough edges and please
+  [report them](https://github.com/SteveIves/VT520/issues). The app is neither signed nor notarized, so
+  macOS says it **"cannot be opened because the developer cannot be verified"** (or that it is
+  "damaged"). Try to open it once, then go to **System Settings, Privacy & Security** and choose
+  **Open Anyway** next to the message about VT520 (on older macOS, right-click the app and choose
+  **Open**). Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/VT520.app`.
+- **Linux.** The packages are not GPG-signed and are not in an apt or yum repository, so install the file you
+  downloaded as shown above. Your package manager may mention that the package is not from a repository.
 
 ## What it does
 

@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Tabbed VT520 emulator application"
+homepage = "https://github.com/SteveIves/VT520"
+repository = "https://github.com/SteveIves/VT520"
 
 [dependencies]
 ab_glyph = "0.2.32"
@@ -32,3 +34,43 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Linux packages, built by .github/workflows/release.yml with `cargo deb` and `cargo generate-rpm`
+# (the version is given on their command lines). See docs/RELEASING.md.
+[package.metadata.deb]
+name = "vt520"
+maintainer = "Steve Ives <1002656+SteveIves@users.noreply.github.com>"
+copyright = "2026, Steve Ives"
+license-file = ["../../LICENSE.md", "0"]
+section = "utils"
+priority = "optional"
+# $auto finds the libraries the program is linked to. The window library loads these at run time, which
+# no tool can see, so they are named here.
+depends = "$auto, libxkbcommon0, libgl1 | libegl1"
+recommends = "libwayland-client0, libx11-6"
+extended-description = """A software emulation of the DEC VT520 terminal. A tabbed desktop application that connects over SSH, Telnet, serial ports and local shells."""
+assets = [
+    ["target/release/vt520", "usr/bin/", "755"],
+    ["../../packaging/linux/vt520.desktop", "usr/share/applications/", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/vt520.png", "644"],
+    ["../../README.md", "usr/share/doc/vt520/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "vt520"
+summary = "VT520 terminal emulator"
+license = "BSD-2-Clause"
+url = "https://github.com/SteveIves/VT520"
+assets = [
+    { source = "target/release/vt520", dest = "/usr/bin/vt520", mode = "755" },
+    { source = "packaging/linux/vt520.desktop", dest = "/usr/share/applications/vt520.desktop", mode = "644" },
+    { source = "crates/vt520/assets/icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/vt520.png", mode = "644" },
+    { source = "LICENSE.md", dest = "/usr/share/licenses/vt520/LICENSE.md", mode = "644", doc = true },
+    { source = "README.md", dest = "/usr/share/doc/vt520/README.md", mode = "644", doc = true },
+]
+
+# Loaded at run time by the window library, so not found by the automatic dependency scan. Named by
+# soname so that the same names work on Fedora, RHEL and openSUSE.
+[package.metadata.generate-rpm.requires]
+"libxkbcommon.so.0()(64bit)" = "*"
+"libGL.so.1()(64bit)" = "*"

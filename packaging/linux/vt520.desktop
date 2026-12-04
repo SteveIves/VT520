@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=VT520
+GenericName=Terminal Emulator
+Comment=DEC VT520 terminal emulator with SSH, Telnet, serial and local shells
+Exec=vt520
+Icon=vt520
+Terminal=false
+Categories=System;TerminalEmulator;Network;
+Keywords=terminal;vt520;vt100;ssh;telnet;serial;
+StartupWMClass=VT520
