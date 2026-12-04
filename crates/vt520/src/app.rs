@@ -113,6 +113,7 @@ pub struct App {
     last_win: (usize, usize),
     last_grid: (usize, usize),
     last_cell: (usize, usize),
+    last_sessions: usize,
     last_active: usize,
 }
 
@@ -219,6 +220,7 @@ impl App {
             last_win: (0, 0),
             last_grid: (0, 0),
             last_cell: (0, 0),
+            last_sessions: 0,
             last_active: 0,
         }
     }
@@ -625,8 +627,11 @@ impl App {
         }
         let drawn = (cell.0 * mag, cell.1 * mag);
 
-        if self.active != self.last_active || drawn != self.last_cell {
+        // A new tab starts at the terminal's own size, so it is fitted to the window like a changed one;
+        // otherwise the window would follow it down to 80x24.
+        if self.active != self.last_active || drawn != self.last_cell || self.sessions.len() != self.last_sessions {
             self.last_active = self.active;
+            self.last_sessions = self.sessions.len();
             self.last_cell = drawn;
             self.last_win = (0, 0);
         }
