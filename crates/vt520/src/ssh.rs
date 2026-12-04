@@ -173,6 +173,8 @@ async fn run(
                         by_us = true;
                         break;
                     }
+                    // The window is told at once, so an echo is drawn as soon as it arrives.
+                    crate::wake::wake();
                 }
                 Some(ChannelMsg::Close) | None => break,
                 _ => {}
@@ -196,6 +198,7 @@ async fn run(
     let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
     if !by_us {
         let _ = events.send(Event::Closed("connection closed".into()));
+        crate::wake::wake();
     }
 }
 

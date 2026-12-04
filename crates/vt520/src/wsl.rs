@@ -38,6 +38,7 @@ impl Wsl {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(query());
+            crate::wake::wake();
         });
         self.answer = Some(rx);
         // What was known stays on show until the new answer arrives; only a first look says "checking".

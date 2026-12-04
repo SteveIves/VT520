@@ -76,8 +76,7 @@ pub use win::install;
 pub(crate) mod win {
     use super::{is_active, queue};
     use crate::input::function_event;
-    use std::ffi::c_void;
-    use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
     use vt520_keyboard::{Key, KeyEvent, Mods, Pad};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_ADD, VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE,
@@ -85,11 +84,11 @@ pub(crate) mod win {
     };
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetForegroundWindow, GetMessageExtraInfo, GetWindowThreadProcessId, SetWindowsHookExW,
-        UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
-        WM_SYSKEYDOWN, WM_SYSKEYUP,
+        CallNextHookEx, GetForegroundWindow, GetMessageExtraInfo, GetMessageW, GetWindowThreadProcessId, PeekMessageW,
+        PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
+        PM_NOREMOVE, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
     };
     use winit::platform::windows::EventLoopBuilderExtWindows;
 
@@ -199,8 +198,10 @@ pub(crate) mod win {
         false
     }
 
-    /// The low-level keyboard hook, while there is one.
-    static LL_HOOK: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    /// The id of the thread that runs the low-level keyboard hook: 0 while there is none, and [`STARTING`] while
+    /// one is being started.
+    pub(super) static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+    const STARTING: u32 = u32::MAX;
 
     /// A connected terminal now has the keyboard.
     pub(super) fn activate() {
@@ -219,21 +220,48 @@ pub(crate) mod win {
     /// laptop's on-screen display, reports as on, off, on). A low-level hook runs before the system
     /// acts on the key, and a key it swallows toggles nothing. It exists only while a terminal has
     /// the keyboard, because it is called for every key in the session.
-    fn install_ll_hook() {
-        if !LL_HOOK.load(Ordering::SeqCst).is_null() {
+    ///
+    /// Windows calls the hook on the thread that installed it, and holds up every key in the session until it
+    /// has. On the window's own thread that meant every key, in every program, waited for whatever frame the
+    /// window was drawing, which on a slow machine is long enough to feel. So the hook has a thread of its
+    /// own, which does nothing else.
+    pub(super) fn install_ll_hook() {
+        if HOOK_THREAD.compare_exchange(0, STARTING, Ordering::SeqCst, Ordering::SeqCst).is_err() {
             return;
         }
-        // SAFETY: a null module name gives this executable's handle; `ll_proc` has the hook signature.
-        let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_proc), GetModuleHandleW(std::ptr::null()), 0) };
-        // On failure the message hook's toggle-it-back path is the fallback.
-        LL_HOOK.store(hook, Ordering::SeqCst);
+        let started = std::thread::Builder::new().name("keyboard-hook".into()).spawn(|| {
+            // SAFETY: a null module name gives this executable's handle; `ll_proc` has the hook signature.
+            let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_proc), GetModuleHandleW(std::ptr::null()), 0) };
+            if hook.is_null() {
+                // The message hook's toggle-it-back path is the fallback.
+                HOOK_THREAD.store(0, Ordering::SeqCst);
+                return;
+            }
+            // SAFETY: a zeroed MSG is a valid thing to hand to the message functions, which fill it in. Asking
+            // for a message (one that never comes) gives this thread its queue, which a quit message needs.
+            let mut msg: MSG = unsafe { std::mem::zeroed() };
+            unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), WM_USER, WM_USER, PM_NOREMOVE) };
+            // SAFETY: no preconditions.
+            HOOK_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
+            // The hook is called from inside this wait. It ends when `remove_ll_hook` posts a quit message.
+            // SAFETY: `msg` is a valid MSG; a null window means this thread's own messages.
+            while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {}
+            // SAFETY: `hook` came from SetWindowsHookExW on this thread and is removed once.
+            unsafe { UnhookWindowsHookEx(hook) };
+            HOOK_THREAD.store(0, Ordering::SeqCst);
+        });
+        if started.is_err() {
+            HOOK_THREAD.store(0, Ordering::SeqCst);
+        }
     }
 
-    fn remove_ll_hook() {
-        let hook = LL_HOOK.swap(std::ptr::null_mut(), Ordering::SeqCst);
-        if !hook.is_null() {
-            // SAFETY: `hook` came from SetWindowsHookExW and is removed once.
-            unsafe { UnhookWindowsHookEx(hook) };
+    /// Ask the hook's thread to remove the hook and end. It clears [`HOOK_THREAD`] itself when it has, so a
+    /// terminal that takes the keyboard again straight away finds the hook still there or starts a new one.
+    pub(super) fn remove_ll_hook() {
+        let thread = HOOK_THREAD.load(Ordering::SeqCst);
+        if thread != 0 && thread != STARTING {
+            // SAFETY: a plain call; if the thread has gone it fails and there is nothing to do.
+            unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
         }
     }
 
@@ -342,6 +370,31 @@ mod tests {
 
     // The queue and the active flag are shared by the whole process, so these tests take turns.
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn the_keyboard_hook_runs_on_a_thread_of_its_own_and_goes_when_asked() {
+        use std::sync::atomic::Ordering;
+        use std::time::{Duration, Instant};
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let wait_for = |want: &dyn Fn(u32) -> bool| {
+            let end = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < end {
+                if want(win::HOOK_THREAD.load(Ordering::SeqCst)) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            false
+        };
+        win::install_ll_hook();
+        assert!(wait_for(&|t| t != 0 && t != u32::MAX), "the hook thread starts");
+        // Asking again does not start another.
+        let first = win::HOOK_THREAD.load(Ordering::SeqCst);
+        win::install_ll_hook();
+        assert_eq!(win::HOOK_THREAD.load(Ordering::SeqCst), first);
+        win::remove_ll_hook();
+        assert!(wait_for(&|t| t == 0), "the hook thread removes the hook and ends");
+    }
 
     #[test]
     fn hook_turns_the_keys_egui_cannot_see_into_events() {

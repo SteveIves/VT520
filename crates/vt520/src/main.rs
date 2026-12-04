@@ -26,6 +26,7 @@ mod state;
 mod tabs;
 mod telnet;
 mod transport;
+mod wake;
 mod winkeys;
 mod wsl;
 

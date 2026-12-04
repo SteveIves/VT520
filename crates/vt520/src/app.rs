@@ -146,6 +146,7 @@ impl App {
     /// `launch_profile` is a profile asked for on the command line (`--profile`), to connect at start-up.
     pub fn new(cc: &eframe::CreationContext<'_>, launch_profile: Option<String>) -> App {
         winkeys::set_context(cc.egui_ctx.clone());
+        crate::wake::set(cc.egui_ctx.clone());
         let cat = Catalogue::load();
         let factory = Settings::factory(&cat);
         let dir = config_dir();
@@ -1420,6 +1421,11 @@ impl eframe::App for App {
         self.confirm_window(&ctx);
         self.options_window(&ctx);
         self.zoom_note(&ctx);
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        // Host output, key hooks, background lookups and other launches wake the window themselves (see `wake`),
+        // so nothing needs polling. What is left for a timer is the blink, which changes every half second, and
+        // a slow safety net. Redrawing every 50 ms as this once did kept a slow machine busy with frames
+        // that showed nothing new, and the time it spent on them was time keys and echoes waited.
+        let into_blink = ctx.input(|i| i.time) % 0.5;
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((0.5 - into_blink).clamp(0.02, 0.25)));
     }
 }
