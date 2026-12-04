@@ -1,5 +1,6 @@
 """Makes the pages that are published beside the user guide from the repository's Markdown files:
-site/privacy.html from PRIVACY.md and site/license.html from LICENSE.md.
+site/privacy.html from PRIVACY.md, site/license.html from LICENSE.md and
+site/keyboard.html from docs/KEYBOARD.md.
 
 The Markdown file stays the only copy of the text. Each page borrows the style sheet of site/index.html so
 they look alike. Run by .github/workflows/pages.yml; to try it locally:
@@ -19,6 +20,7 @@ import markdown
 PAGES = [
     ("PRIVACY.md", "privacy.html", "What the VT520 Emulator does and does not do with your information."),
     ("LICENSE.md", "license.html", "The license the VT520 Emulator is released under."),
+    ("docs/KEYBOARD.md", "keyboard.html", "Notes on how the VT520 Emulator's keyboard works and what limits it."),
 ]
 
 root = pathlib.Path(__file__).resolve().parents[2]
@@ -28,7 +30,7 @@ style = re.search(r"<style>.*?</style>", guide, re.S).group(0)
 for source, target, about in PAGES:
     text = (root / source).read_text(encoding="utf-8")
     title = re.match(r"#\s+(.+)", text).group(1).strip()
-    body = markdown.markdown(re.sub(r"^#\s+.+\n", "", text, count=1), extensions=["sane_lists"])
+    body = markdown.markdown(re.sub(r"^#\s+.+\n", "", text, count=1), extensions=["sane_lists", "tables", "fenced_code"])
     page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>

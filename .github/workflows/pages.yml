@@ -1,6 +1,7 @@
 name: Pages
 
-# Publishes the user guide in site/, and the privacy policy and license (PRIVACY.md, LICENSE.md) as privacy.html and license.html beside it, at https://steveives.github.io/VT520/. It runs when the guide changes
+# Publishes the user guide in site/, and the privacy policy, license and keyboard notes (PRIVACY.md, LICENSE.md, docs/KEYBOARD.md) as privacy.html,
+# license.html and keyboard.html beside it, at https://steveives.github.io/VT520/. It runs when the guide changes
 # on master, or from the Actions tab (Run workflow). GitHub Pages must be set to deploy from GitHub
 # Actions once, under Settings, Pages, Build and deployment, Source. See docs/SITE.md.
 
@@ -11,6 +12,7 @@ on:
       - "site/**"
       - "PRIVACY.md"
       - "LICENSE.md"
+      - "docs/KEYBOARD.md"
       - ".github/scripts/make-site-pages.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -33,8 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
-      # The privacy policy and the license are Markdown files in the repository; this makes the pages published beside the guide.
-      - name: Make the privacy and license pages
+      # The privacy policy, license and keyboard notes are Markdown files in the repository; this makes the pages published beside the guide.
+      - name: Make the privacy, license and keyboard pages
         run: |
           pip install markdown
           python .github/scripts/make-site-pages.py
