@@ -125,3 +125,17 @@ fn vt100_mode_never_claims_to_be_more_than_a_vt102() {
     let mut t = term(&format!("{L2_7BIT}\x1b[c"));
     assert_eq!(reply(&mut t), "\x1b[?65;1;2;7;9;12;18;19;21;23;24;42;44;45;46c");
 }
+
+#[test]
+fn ignored_sequences_are_recorded_for_the_trace_only_when_asked() {
+    // Queries the manual defines but the terminal does not answer: DECRQDE, DECRQTSR, DECRQPKFM, DECRQKT.
+    let input = b"\x1b[\"v\x1b[1$u\x1b[+x\x1b[5,u\x1b[1m\x1b[c\x1b[?7$p";
+    let mut t = Terminal::new();
+    t.feed(input);
+    assert!(t.take_unhandled().is_empty(), "off by default");
+    t.set_record_unhandled(true);
+    t.feed(input);
+    let seen: Vec<String> = t.take_unhandled().iter().map(|s| String::from_utf8_lossy(s).into_owned()).collect();
+    assert_eq!(seen, ["\x1b[\"v", "\x1b[1$u", "\x1b[+x", "\x1b[5,u"], "answered and handled sequences are not listed");
+    assert!(t.take_unhandled().is_empty(), "taking them empties the list");
+}

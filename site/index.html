@@ -590,7 +590,7 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
     <tr><td>Close a tab when the host closes its connection</td><td>Off by default: the tab stays open, showing the end of the session. See <a href="#ended">When a connection ends</a>. It applies to shells and serial ports ending too.</td></tr>
     <tr><td>Ask for SSH passwords and host keys in the terminal</td><td>See <a href="#ssh">SSH</a>.</td></tr>
     <tr><td>Offer to save an SSH password after I type one at a prompt</td><td>See <a href="#ssh">SSH</a>.</td></tr>
-    <tr><td>Log host traffic</td><td>Writes everything sent and received to <code>trace.log</code> in <a href="#files">the settings folder</a>, for diagnosing a host that misbehaves. Takes effect the next time the profile is opened.</td></tr>
+    <tr><td>Log host traffic</td><td>Writes everything sent and received to <code>trace.log</code> in <a href="#files">the settings folder</a>, for diagnosing a host that misbehaves. Each line says how many milliseconds after the start it happened, and lines marked <code>!</code> are control sequences the terminal ignored (a question the host asks and never gets an answer to shows up there). What you type is logged too, <strong>passwords included</strong>, so remove them before sharing the file. Takes effect the next time the profile is opened.</td></tr>
   </tbody>
 </table>
 

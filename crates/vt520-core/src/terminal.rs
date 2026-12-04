@@ -98,6 +98,9 @@ enum Erase {
     Rect,
 }
 
+/// The most ignored sequences kept between two looks at them.
+const UNHANDLED_LIMIT: usize = 64;
+
 const SLPP_VALUES: [usize; 9] = [24, 25, 36, 41, 42, 48, 52, 53, 72];
 
 /// Host-visible modes that have behaviour in the core.
@@ -276,6 +279,9 @@ pub(crate) struct Core {
     ss: Option<usize>,
     saved: Option<SavedCursor>,
     out: Vec<u8>,
+    /// Remember the control sequences that did nothing (for the trace log), up to `UNHANDLED_LIMIT` at a time.
+    record_unhandled: bool,
+    unhandled: Vec<Vec<u8>>,
     last_char: Option<char>,
     tx_8bit_c1: bool,
     answerback: Vec<u8>,
@@ -357,6 +363,8 @@ impl Core {
             ss: None,
             saved: None,
             out: Vec::new(),
+            record_unhandled: false,
+            unhandled: Vec::new(),
             last_char: None,
             tx_8bit_c1: false,
             answerback: Vec::new(),
@@ -2150,6 +2158,13 @@ impl Core {
         v
     }
 
+    /// Keep a sequence that did nothing, if asked to.
+    fn note_unhandled(&mut self, seq: Vec<u8>) {
+        if self.record_unhandled && self.unhandled.len() < UNHANDLED_LIMIT {
+            self.unhandled.push(seq);
+        }
+    }
+
     fn send_dcs(&mut self, body: &[u8]) {
         let mut v = self.dcs_intro().to_vec();
         v.extend_from_slice(body);
@@ -2507,9 +2522,15 @@ impl Perform for Core {
             (i, f) if matches!(i.first(), Some(b')' | b'-')) => self.designate(1, i, f),
             (i, f) if matches!(i.first(), Some(b'*' | b'.')) => self.designate(2, i, f),
             (i, f) if matches!(i.first(), Some(b'+' | b'/')) => self.designate(3, i, f),
-            _ => {}
+            _ => {
+                let mut v = vec![0x1b];
+                v.extend_from_slice(inter);
+                v.push(fin);
+                self.note_unhandled(v);
+            }
         }
     }
+
 
     fn csi(&mut self, p: &Params, inter: &[u8], marker: Option<u8>, fin: u8) {
         if self.printer_controller && !(marker.is_none() && inter.is_empty() && fin == b'i' && p.get0(0) == 4) {
@@ -2809,7 +2830,12 @@ impl Perform for Core {
                     self.delete_columns(col, n(0));
                 }
             }
-            _ => {}
+            _ => {
+                if self.record_unhandled {
+                    let v = Self::rebuild_csi(p, inter, marker, fin);
+                    self.note_unhandled(v);
+                }
+            }
         }
     }
 
@@ -2833,7 +2859,17 @@ impl Perform for Core {
         };
         self.dcs = match kind {
             Some(kind) => Dcs::Collect { kind, p: pv, buf: Vec::new() },
-            None => Dcs::Ignore,
+            None => {
+                if self.record_unhandled {
+                    let mut v = b"P".to_vec();
+                    v.extend(marker);
+                    v.extend(p.iter().map(|x| x.map(|n| n.to_string()).unwrap_or_default()).collect::<Vec<_>>().join(";").bytes());
+                    v.extend_from_slice(inter);
+                    v.push(fin);
+                    self.note_unhandled(v);
+                }
+                Dcs::Ignore
+            }
         };
     }
 
@@ -3051,6 +3087,18 @@ impl Terminal {
             }
         }
         self.core.pending.clear();
+    }
+
+    /// Start or stop remembering the sequences that did nothing (see `take_unhandled`).
+    pub fn set_record_unhandled(&mut self, on: bool) {
+        self.core.record_unhandled = on;
+        self.core.unhandled.clear();
+    }
+
+    /// The sequences ignored since the last call, each rebuilt in 7-bit form. Empty unless recording is on.
+    /// A query among them is one the host will wait for in vain.
+    pub fn take_unhandled(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.core.unhandled)
     }
 
     /// Bytes the terminal wants to send to the host (replies to queries). Drains the queue.
