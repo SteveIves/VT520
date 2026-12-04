@@ -101,3 +101,29 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, enabled: bool, closable: bo
     out.response = Some(body);
     out
 }
+
+/// The light/dark switch: a small sun while the UI is dark (click for light) and a moon while it is
+/// light (click for dark), drawn with shapes so it does not depend on the font having the symbols.
+pub fn theme_button(ui: &mut Ui, light: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    let response = response.on_hover_text(if light { "Switch to dark mode" } else { "Switch to light mode" });
+    let v = ui.style().interact(&response);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, 4.0, v.weak_bg_fill);
+    }
+    let (c, color) = (rect.center(), v.fg_stroke.color);
+    let painter = ui.painter();
+    if light {
+        // A crescent: a disc with a bite taken out of it by one in the colour of the background.
+        painter.circle_filled(c, 6.5, color);
+        painter.circle_filled(c + Vec2::new(3.5, -2.5), 5.5, if response.hovered() { v.weak_bg_fill } else { ui.visuals().panel_fill });
+    } else {
+        painter.circle_filled(c, 4.0, color);
+        for i in 0..8 {
+            let a = i as f32 * std::f32::consts::FRAC_PI_4;
+            let dir = Vec2::new(a.cos(), a.sin());
+            painter.line_segment([c + dir * 6.0, c + dir * 9.0], Stroke::new(1.5, color));
+        }
+    }
+    response
+}

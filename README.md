@@ -51,6 +51,10 @@ is the first target.
 - **Preferences**, also per profile: how the terminal follows window resizing (scale the font, or
   change rows and columns as PuTTY does), screen colour, a custom TrueType or BDF font, UTF-8 decoding,
   closing tabs when the host disconnects, and logging of host traffic.
+- **Light and dark mode.** A small sun/moon button to the right of the Profiles tab switches the
+  whole window between the two. In light mode the terminal screens turn from light text on black to
+  dark text on a pale screen of the profile's colour. The choice is remembered; until you make one the
+  app follows the system setting.
 - **Everyday conveniences.** Selecting text copies it to the clipboard and right-click pastes.
   When a host drops a connection the tab offers Enter to reconnect or Escape to close it.
 

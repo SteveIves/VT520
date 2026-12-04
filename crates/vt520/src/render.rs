@@ -33,11 +33,26 @@ impl Colors {
     pub fn amber() -> Self {
         Colors { background: Color32::BLACK, normal: Color32::from_rgb(200, 130, 0), bold: Color32::from_rgb(255, 190, 40) }
     }
-    pub fn by_name(name: &str) -> Self {
-        match name {
-            "green" => Self::green(),
-            "amber" => Self::amber(),
-            _ => Self::white(),
+    /// Dark text on a light screen, for the UI's light mode.
+    pub fn white_on_light() -> Self {
+        Colors { background: Color32::from_rgb(248, 248, 244), normal: Color32::from_gray(40), bold: Color32::BLACK }
+    }
+    pub fn green_on_light() -> Self {
+        Colors { background: Color32::from_rgb(214, 240, 218), normal: Color32::from_rgb(0, 100, 25), bold: Color32::from_rgb(0, 55, 10) }
+    }
+    pub fn amber_on_light() -> Self {
+        Colors { background: Color32::from_rgb(255, 236, 196), normal: Color32::from_rgb(130, 80, 0), bold: Color32::from_rgb(75, 42, 0) }
+    }
+    /// The scheme a profile's "screen colour" names: light text on black in dark mode, and in light
+    /// mode the reverse, black-ish text on a pale screen of that colour.
+    pub fn by_name(name: &str, light: bool) -> Self {
+        match (name, light) {
+            ("green", false) => Self::green(),
+            ("amber", false) => Self::amber(),
+            ("green", true) => Self::green_on_light(),
+            ("amber", true) => Self::amber_on_light(),
+            (_, false) => Self::white(),
+            (_, true) => Self::white_on_light(),
         }
     }
 }
@@ -240,7 +255,19 @@ mod tests {
 
     #[test]
     fn colour_schemes_by_name() {
-        assert_eq!(Colors::by_name("green"), Colors::green());
-        assert_eq!(Colors::by_name("whatever"), Colors::white());
+        assert_eq!(Colors::by_name("green", false), Colors::green());
+        assert_eq!(Colors::by_name("whatever", false), Colors::white());
+    }
+
+    #[test]
+    fn light_mode_is_dark_text_on_a_pale_screen() {
+        for name in ["white", "green", "amber"] {
+            let (dark, light) = (Colors::by_name(name, false), Colors::by_name(name, true));
+            assert_eq!(dark.background, Color32::BLACK);
+            let luma = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());
+            assert!(luma(light.background) > 600, "{name}: the screen is pale");
+            assert!(luma(light.normal) < 300 && luma(light.bold) < luma(light.normal), "{name}: the text is dark, bold darker");
+        }
+        assert_eq!(Colors::by_name("whatever", true), Colors::white_on_light());
     }
 }

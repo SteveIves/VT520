@@ -79,6 +79,9 @@ pub struct State {
     /// A default WSL profile has been dealt with (added, or not wanted because there was one): it is not
     /// added again if it is deleted.
     pub wsl_profile_done: bool,
+    /// The user's choice of light (`true`) or dark (`false`) mode; none until they make one, which
+    /// leaves the app following the system.
+    pub light_mode: Option<bool>,
 }
 
 impl State {
@@ -226,6 +229,7 @@ mod tests {
             window: Some(WindowState { x: 40.0, y: 60.0, width: 900.0, height: 640.0, scale: 1.25, maximized: true }),
             last_profile: Some(7),
             wsl_profile_done: true,
+            light_mode: Some(true),
         };
         state.save(&path).unwrap();
         assert_eq!(State::load(&path), state);

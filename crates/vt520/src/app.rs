@@ -176,6 +176,10 @@ impl App {
             _ => Atlas::new(&cc.egui_ctx, &builtin_font(ttf.as_deref(), DEFAULT_CELL, &wanted)),
         };
         let loaded_font_file = lib.default_prefs.font_file.clone();
+        // Without a choice of their own the app follows the system's light or dark setting.
+        if let Some(light) = state.light_mode {
+            cc.egui_ctx.set_theme(theme_of(light));
+        }
         App {
             cat,
             factory,
@@ -387,6 +391,13 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Switch the whole UI, terminal screens included, between light and dark, and remember the choice.
+    fn set_light_mode(&mut self, ctx: &egui::Context, light: bool) {
+        ctx.set_theme(theme_of(light));
+        self.state.light_mode = Some(light);
+        self.save_state();
     }
 
     /// A pop-up dialog is open: it is modal, so the terminal must not see the keyboard.
@@ -645,7 +656,7 @@ impl App {
         let mag = self.fit(&ctx, avail);
         let ppp = ctx.pixels_per_point();
         let s = &self.sessions[self.active];
-        let colors = Colors::by_name(&s.prefs.colors);
+        let colors = Colors::by_name(&s.prefs.colors, !ui.visuals().dark_mode);
         let scale = mag as f32 / ppp;
         let size = render::grid_size(&self.atlas, s.term.cols(), s.term.rows(), scale);
         let (area, response) = ui.allocate_exact_size(avail, Sense::click_and_drag());
@@ -717,6 +728,14 @@ impl App {
             self.wanted.extend(fresh);
             self.atlas_dirty = true;
         }
+    }
+}
+
+fn theme_of(light: bool) -> egui::ThemePreference {
+    if light {
+        egui::ThemePreference::Light
+    } else {
+        egui::ThemePreference::Dark
     }
 }
 
@@ -940,6 +959,12 @@ impl eframe::App for App {
                 let mut leave_page = false;
                 // The Profiles page is a tab at the right end; the open connections fill the rest.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Right of the Profiles tab: the light/dark switch.
+                    let light = !ui.visuals().dark_mode;
+                    if tabs::theme_button(ui, light).clicked() {
+                        self.set_light_mode(ui.ctx(), !light);
+                    }
+                    ui.add_space(6.0);
                     let page_style = tabs::TabStyle::for_window(ui);
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let selected = self.view == View::Profiles;
@@ -959,7 +984,7 @@ impl eframe::App for App {
                                     self.picker = Some(Picker::new(&self.lib, self.pages.selected));
                                 }
                                 let mut close = None;
-                                let tab_style = tabs::TabStyle::over(ui, Colors::by_name(&self.active_prefs().colors).background);
+                                let tab_style = tabs::TabStyle::over(ui, Colors::by_name(&self.active_prefs().colors, !ui.visuals().dark_mode).background);
                                 ui.spacing_mut().item_spacing.x = 0.0;
                                 for (i, s) in self.sessions.iter().enumerate() {
                                     let mut label = s.title();
@@ -1006,10 +1031,10 @@ impl eframe::App for App {
                     // The VT520's Active Position Indicator: page(row,column), as in 1(24,008).
                     ui.monospace(format!("{page}({:02},{:03})  {}x{}", row + 1, col + 1, s.term.cols(), s.term.rows()));
                     if s.hold {
-                        ui.colored_label(egui::Color32::YELLOW, "HOLD");
+                        ui.colored_label(ui.visuals().warn_fg_color, "HOLD");
                     }
                     if let Some(why) = &s.status {
-                        ui.colored_label(egui::Color32::LIGHT_RED, why);
+                        ui.colored_label(ui.visuals().error_fg_color, why);
                     }
                 } else {
                     ui.label("Not connected");
