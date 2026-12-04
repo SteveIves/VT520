@@ -1,5 +1,10 @@
 # VT520 Emulator
 
+[![CI](https://github.com/SteveIves/VT520/actions/workflows/ci.yml/badge.svg)](https://github.com/SteveIves/VT520/actions/workflows/ci.yml)
+[![Rust](https://img.shields.io/badge/rust-2024_edition-orange?logo=rust)](https://www.rust-lang.org/)
+[![License](https://img.shields.io/badge/license-BSD_2--Clause-blue)](LICENSE.md)
+[![Platforms](https://img.shields.io/badge/CI_tested_on-Windows_%7C_Linux-lightgrey)](https://github.com/SteveIves/VT520/actions/workflows/ci.yml)
+
 **THIS APPLICATION IS A WORK IN PROGRESS.** It has not reached what I consider to be a releasable
 1.0 state yet. Basic functionality is working, but a lot more testing is needed before it should
 be used in production scenarios. Feel free to give it a try, and report any problems that you find
