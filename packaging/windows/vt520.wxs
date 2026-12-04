@@ -2,15 +2,27 @@
 <!--
   The Windows installer. Built by .github/workflows/release.yml (see docs/RELEASING.md):
 
-    wix build -arch x64|arm64 -ext WixToolset.UI.wixext -d Version=0.9.57 -d ExePath=... -d IconPath=... -d LicenseRtf=... packaging/windows/vt520.wxs -o vt520.msi
+    wix build -arch x64|arm64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext -d Version=0.9.57 -d CaArch=X64 -d ExePath=... -d IconPath=... -d LicenseRtf=... packaging/windows/vt520.wxs -o vt520.msi
 
   UpgradeCode must never change: it is how a newer installer finds and replaces an older install.
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="VT520" Manufacturer="Steve Ives" Version="$(Version)" UpgradeCode="da8b47bc-156e-4160-9f84-58ad58ff900d" Scope="perMachine" Language="1033">
     <SummaryInformation Description="VT520 terminal emulator" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of VT520 is already installed." />
     <MediaTemplate EmbedCab="yes" />
+
+    <!-- An installer cannot replace vt520.exe while it runs, and Windows Installer then waits in InstallValidate for the file
+         to be freed. So look for the program before that and stop with a message. CloseApplication with no close or terminate
+         options closes nothing; it only sets VT520_RUNNING, but the util extension runs it after InstallValidate, too late, so
+         its action is run again earlier under another name. CaArch is the extension's name for the architecture (X64 or A64). -->
+    <util:CloseApplication Id="FindRunningVt520" Target="vt520.exe" Property="VT520_RUNNING" CloseMessage="no" EndSessionMessage="no" RebootPrompt="no" />
+    <CustomAction Id="FindRunningProgram" BinaryRef="Wix4UtilCA_$(CaArch)" DllEntry="WixCloseApplications" Execute="immediate" Return="check" />
+    <CustomAction Id="Vt520IsRunning" Error="VT520 is running. Close all VT520 windows, then run this installer again." />
+    <InstallExecuteSequence>
+      <Custom Action="FindRunningProgram" Before="InstallValidate" />
+      <Custom Action="Vt520IsRunning" After="FindRunningProgram" Condition="VT520_RUNNING" />
+    </InstallExecuteSequence>
 
     <Icon Id="AppIcon.ico" SourceFile="$(IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
