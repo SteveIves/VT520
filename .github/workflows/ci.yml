@@ -7,9 +7,17 @@ on:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install system libraries (Linux)
+        if: runner.os == 'Linux'
+        # serialport links libudev.
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable # edition 2024 needs Rust 1.85 or later
       - uses: Swatinem/rust-cache@v2
       - name: Test
