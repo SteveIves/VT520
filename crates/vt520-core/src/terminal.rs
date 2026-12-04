@@ -1471,7 +1471,7 @@ impl Core {
             8 => self.modes.arm = on,
             25 => self.modes.tcem = on,
             42 => self.modes.nrcm = on,
-            66 => self.modes.nkm = on,
+            66 if self.level >= 2 => self.modes.nkm = on,
             69 if self.level >= 4 => {
                 self.modes.lrmm = on;
                 if on {
@@ -1625,10 +1625,11 @@ impl Core {
                 5 => self.attr.set(Attr::BLINK, true),
                 7 => self.attr.set(Attr::REVERSE, true),
                 8 => self.attr.set(Attr::INVISIBLE, true),
-                22 => self.attr.set(Attr::BOLD, false),
-                24 => self.attr.set(Attr::UNDERLINE, false),
-                25 => self.attr.set(Attr::BLINK, false),
-                27 => self.attr.set(Attr::REVERSE, false),
+                // The "off" codes are level 2 and up (SGR table: VT100 mode has only 0, 1, 4, 5 and 7).
+                22 if self.level >= 2 => self.attr.set(Attr::BOLD, false),
+                24 if self.level >= 2 => self.attr.set(Attr::UNDERLINE, false),
+                25 if self.level >= 2 => self.attr.set(Attr::BLINK, false),
+                27 if self.level >= 2 => self.attr.set(Attr::REVERSE, false),
                 28 => self.attr.set(Attr::INVISIBLE, false),
                 _ => {}
             }
@@ -1688,6 +1689,11 @@ impl Core {
         let mut dscs = inter[1..].to_vec();
         dscs.push(fin);
         if let Some(set) = self.charset_lookup(is96, &dscs) {
+            // VT100 mode has G0 and G1 only, and only ASCII, the national sets and DEC Special
+            // Graphics (no supplemental, Technical or soft sets; VT420 manual, Table 5-1).
+            if self.level == 1 && (slot > 1 || !matches!(set, Charset::Ascii | Charset::DecSpecial | Charset::Uk | Charset::Nrcs(_))) {
+                return;
+            }
             // 96-character sets exist only in G1-G3.
             if !(set.is_96() && slot == 0) {
                 self.g[slot] = set;
@@ -2338,16 +2344,17 @@ impl Perform for Core {
             ([], b'V') => self.spa = true,
             ([], b'W') => self.spa = false,
             ([], b'M') => self.reverse_index(),
-            ([], b'N') => self.ss = Some(2),
-            ([], b'O') => self.ss = Some(3),
+            ([], b'N') if self.level >= 2 => self.ss = Some(2),
+            ([], b'O') if self.level >= 2 => self.ss = Some(3),
             ([], b'c') => self.hard_reset(),
             ([], b'=') => self.modes.nkm = true,
             ([], b'>') => self.modes.nkm = false,
-            ([], b'n') => self.gl = 2,
-            ([], b'o') => self.gl = 3,
-            ([], b'|') => self.gr = 3,
-            ([], b'}') => self.gr = 2,
-            ([], b'~') => self.gr = 1,
+            // LS2, LS3, LS3R, LS2R and LS1R: VT100 mode has only G0 and G1 (VT420 manual, Table 4-1).
+            ([], b'n') if self.level >= 2 => self.gl = 2,
+            ([], b'o') if self.level >= 2 => self.gl = 3,
+            ([], b'|') if self.level >= 2 => self.gr = 3,
+            ([], b'}') if self.level >= 2 => self.gr = 2,
+            ([], b'~') if self.level >= 2 => self.gr = 1,
             ([], b'6') if self.level >= 4 => {
                 // DECBI: back index.
                 if self.col == self.lm() {
@@ -2395,8 +2402,9 @@ impl Perform for Core {
                 }
                 self.home();
             }
-            ([b' '], b'F') => self.tx_8bit_c1 = false,
-            ([b' '], b'G') => self.tx_8bit_c1 = true,
+            // S7C1T and S8C1T are ignored in VT100 mode (S7C1T/S8C1T in the manual, Table 4-1).
+            ([b' '], b'F') if self.level >= 2 => self.tx_8bit_c1 = false,
+            ([b' '], b'G') if self.level >= 2 => self.tx_8bit_c1 = true,
             // ANSI conformance levels (manual, ACS): levels 1 and 2 put ASCII in G0 and ISO Latin-1
             // in G1 and map G0 to GL and G1 to GR; level 3 maps ASCII into G0 and GL only.
             ([b' '], b'L' | b'M') if self.level >= 4 => {
@@ -2466,11 +2474,14 @@ impl Perform for Core {
             }
             (None, [], b'J') => self.erase_in_display(p.get0(0), false),
             (None, [], b'K') => self.erase_in_line(p.get0(0), false),
-            (Some(b'?'), [], b'J') => self.erase_in_display(p.get0(0), true),
-            (Some(b'?'), [], b'K') => self.erase_in_line(p.get0(0), true),
+            // DECSED, DECSEL, DECSCA, ICH, ECH: the VT520 manual says level 4, but the VT420 manual
+            // (Table 4-1) and the VT320 guide ("VT300 mode only") make level 1 the only one without them,
+            // and the VT220 had them too. They work at level 2 and above.
+            (Some(b'?'), [], b'J') if self.level >= 2 => self.erase_in_display(p.get0(0), true),
+            (Some(b'?'), [], b'K') if self.level >= 2 => self.erase_in_line(p.get0(0), true),
             (None, [], b'L') => self.insert_lines(n(0)),
             (None, [], b'M') => self.delete_lines(n(0)),
-            (None, [], b'@') => {
+            (None, [], b'@') if self.level >= 2 => {
                 if self.col >= self.lm() && self.col <= self.rm() {
                     let (row, col, rm) = (self.row, self.col, self.rm());
                     self.insert_cells(row, col, rm, n(0));
@@ -2523,7 +2534,7 @@ impl Perform for Core {
                 }
             }
             (None, [b'$'], b'w') if self.level >= 4 => self.presentation_report(p.get0(0)),
-            (None, [b'&'], b'u') => {
+            (None, [b'&'], b'u') if self.level >= 2 => {
                 let (pn, name) = self.upss.clone();
                 let mut body = format!("{pn}!u").into_bytes();
                 body.extend(name);
@@ -2656,7 +2667,7 @@ impl Perform for Core {
                     self.cursor_style = p.get0(0).max(1) as u8;
                 }
             }
-            (None, [b'"'], b'q') => match p.get0(0) {
+            (None, [b'"'], b'q') if self.level >= 2 => match p.get0(0) {
                 0 | 2 => self.protect = false,
                 1 => self.protect = true,
                 _ => {}
@@ -2674,8 +2685,8 @@ impl Perform for Core {
                     }
                 }
             }
-            (None, [b'!'], b'p') => self.soft_reset(),
-            (None, [b'$'], b'|') => {
+            (None, [b'!'], b'p') if self.level >= 2 => self.soft_reset(),
+            (None, [b'$'], b'|') if self.level >= 2 => {
                 let c = match p.get0(0) {
                     0 | 80 => Some(80),
                     132 => Some(132),
@@ -2722,15 +2733,15 @@ impl Perform for Core {
             *v = p.get0(i);
         }
         let kind = match (marker, inter, fin) {
-            (None, [b'$'], b'q') => {
+            (None, [b'$'], b'q') if self.level >= 2 => {
                 self.dcs = Dcs::Rqss(Vec::new());
                 return;
             }
-            (None, [], b'{') => Some(DcsKind::Dld),
+            (None, [], b'{') if self.level >= 2 => Some(DcsKind::Dld),
             (None, [], b'|') if self.level >= 3 => Some(DcsKind::Udk),
             (None, [b'"'], b'x' | b'z') if self.level >= 4 => Some(DcsKind::Pfk),
             (None, [b'!'], b'z') if self.level >= 4 => Some(DcsKind::Macro),
-            (None, [b'!'], b'u') => Some(DcsKind::Upss),
+            (None, [b'!'], b'u') if self.level >= 2 => Some(DcsKind::Upss),
             (None, [b'$'], b't') if self.level >= 4 => Some(DcsKind::Rsps),
             _ => None,
         };
@@ -2846,8 +2857,10 @@ impl Terminal {
         if self.utf8 {
             self.feed_utf8(data);
         } else {
+            // VT100 mode sets the eighth bit of every received character to 0 (VT420 manual, level 1).
+            let mask = if self.core.level == 1 { 0x7F } else { 0xFF };
             for &b in data {
-                self.parser.advance(&mut self.core, b);
+                self.parser.advance(&mut self.core, b & mask);
             }
         }
         self.run_pending_macros();

@@ -69,9 +69,18 @@ Compatibility testing: esctest (GPL-2.0, run against the emulator through a pty;
 vttest, and golden tests from the manual's examples. Where esctest's xterm expectations differ from
 the VT520 manual, the manual wins.
 
-Known deviation from the manual, because real hosts need it: ECH (erase character) works in VT200
-mode (level 2) and above, although the manual lists it as level 4 only. OpenVMS puts a VT500 into VT200
-mode with DECSCL 62 and its menu code then erases pop-ups with ECH; ignoring it left old menus on screen.
+Operating levels. DECSCL selects level 1 (VT100 mode) or levels 2 to 5; models map to 2 = VT220, 3 = VT320,
+4 = VT420, 5 = VT520 (VT420 manual, Appendix C). Level 1 ignores the VT200-series functions listed in the
+VT420 manual's Table 4-1: ICH, ECH, DECSED, DECSEL, DECSCA, DECSTR, DECRQSS, DECDLD, DECAUPSS/DECRQUPSS,
+S7C1T/S8C1T, LS2/LS3 and the right-hand locking shifts, SS2/SS3, DECNKM and DECSCPP, SGR 22/24/25/27, and
+designation of G2/G3 or any set but ASCII, the national sets and DEC Special Graphics. It also clears the
+eighth bit of received bytes (not in UTF-8 mode). Tests: `crates/vt520-core/tests/level_gating.rs`.
+
+Known deviation from the manual, because real hosts need it: ECH (erase character), ICH, DECSED, DECSEL and
+DECSCA work in VT200 mode (level 2) and above, although the VT520 manual lists them as level 4 only. The
+VT420 manual (Table 4-1), the VT220 and VT320 manuals ("VT300 mode only") all say only level 1 lacks them.
+OpenVMS puts a VT500 into VT200 mode with DECSCL 62 and its menu code then erases pop-ups with ECH;
+ignoring it left old menus on screen.
 
 ## Status of vt520-core (first cut)
 Implemented: DEC state-machine parser (7/8-bit, C1), single/double-width/height line attributes
