@@ -32,10 +32,10 @@ use vt520_setup::Catalogue;
 /// The VT520's character cell, which the built-in font is drawn at by default.
 const DEFAULT_CELL: (usize, usize) = (10, 20);
 
+/// `%APPDATA%` on Windows, `~/.config` elsewhere (as the README and the user guide say).
 fn config_base() -> PathBuf {
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .unwrap_or_else(|| PathBuf::from("."))
 }
