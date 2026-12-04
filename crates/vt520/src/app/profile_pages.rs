@@ -169,6 +169,26 @@ impl App {
         }
     }
 
+    /// A new terminal type reaches the host when the user is back at the terminal, not on every keystroke in the
+    /// Preferences field. Telnet can send it again; for SSH and local shells it applies from the next connection.
+    pub(super) fn announce_terminal_types(&mut self) {
+        let mut notice = None;
+        for s in &mut self.sessions {
+            let name = s.prefs.term_type().to_string();
+            let Some(conn) = s.conn.as_mut() else { continue };
+            if let Some(sent) = conn.terminal_type_changed(&name) {
+                notice = Some(if sent {
+                    format!("Terminal type {name} sent to the host. Many hosts read it only at login: reconnect if it has no effect.")
+                } else {
+                    format!("Terminal type {name} applies from the next connection: reconnect, or open a new tab.")
+                });
+            }
+        }
+        if notice.is_some() {
+            self.notice = notice;
+        }
+    }
+
     fn apply_prefs(&mut self, target: EditTarget) {
         if let EditTarget::Profile(id) = target {
             let Some(prefs) = self.lib.profile(id).map(|p| p.prefs.clone()) else { return };

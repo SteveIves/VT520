@@ -1124,6 +1124,9 @@ impl eframe::App for App {
             s.sync_scrollback();
         }
         self.collect_password_offers();
+        if self.view == View::Terminal {
+            self.announce_terminal_types();
+        }
         // Enter in an ended SSH tab: reconnect, asking for passwords again if the host wants them.
         for i in 0..self.sessions.len() {
             if std::mem::take(&mut self.sessions[i].want_reconnect) {

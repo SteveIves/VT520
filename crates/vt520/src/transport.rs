@@ -243,6 +243,10 @@ pub struct Connection {
     writer: Sender<Vec<u8>>,
     resizer: Option<Resizer>,
     break_fn: Option<Box<dyn Fn() + Send>>,
+    /// Tells the host a new terminal type (Telnet only; the other transports announce it once, at the start).
+    term_type_fn: Option<Box<dyn Fn(&str) -> bool + Send>>,
+    /// The terminal type the host was last told.
+    announced_type: String,
     /// Ends the other side when the connection is dropped (closing a tab or the window): kills the
     /// local program or ssh, or shuts the socket down, rather than leaving that to process exit.
     cleanup: Option<Box<dyn FnMut() + Send>>,
@@ -259,20 +263,23 @@ impl Drop for Connection {
 impl Connection {
     /// Assemble a connection from its parts (used by the SSH client).
     pub(crate) fn from_parts(events: Receiver<Event>, writer: Sender<Vec<u8>>, resizer: Option<Resizer>, cleanup: Option<Box<dyn FnMut() + Send>>) -> Connection {
-        Connection { events, writer, resizer, break_fn: None, cleanup }
+        Connection { events, writer, resizer, break_fn: None, term_type_fn: None, announced_type: String::new(), cleanup }
     }
 
     /// Open a connection. `cols`/`rows` give the initial terminal size. `ask` lets the connection
     /// put questions to the user (SSH passwords and host keys).
     pub fn open(target: Target, cols: u16, rows: u16, ask: Option<Interaction>, term_type: &str) -> Result<Connection, String> {
-        match target.clone() {
+        let mut conn = match target.clone() {
             Target::Local { .. } => open_local(target, cols, rows, term_type),
             Target::Wsl { .. } if cfg!(windows) => open_local(target, cols, rows, term_type),
             Target::Wsl { .. } => Err("WSL is only available on Windows".into()),
             Target::Ssh { user, host, port } => crate::ssh::open(&user, &host, port, cols, rows, ask, term_type),
             Target::Telnet { host, port } => open_telnet(&host, port, cols, rows, term_type),
-            Target::Serial { port, line } => open_serial(&port, line),
-        }
+            // A serial line has no terminal type to tell the host.
+            Target::Serial { port, line } => return open_serial(&port, line),
+        }?;
+        conn.announced_type = term_type.to_string();
+        Ok(conn)
     }
 
     pub fn send(&self, bytes: Vec<u8>) {
@@ -288,6 +295,18 @@ impl Connection {
     }
 
     /// Send a BREAK where the transport has one (serial line break, Telnet IAC BRK).
+    /// The terminal type may have changed since the host was told. `None` if it has not. Otherwise
+    /// `Some(sent)`: only Telnet can tell the host again (and only if the host has asked for the type
+    /// before); everything else announces it once, when connecting, so a change applies from the next
+    /// connection.
+    pub fn terminal_type_changed(&mut self, name: &str) -> Option<bool> {
+        if self.announced_type.is_empty() || self.announced_type == name {
+            return None;
+        }
+        self.announced_type = name.to_string();
+        Some(self.term_type_fn.as_ref().is_some_and(|f| f(name)))
+    }
+
     pub fn send_break(&self) {
         if let Some(b) = &self.break_fn {
             b();
@@ -377,6 +396,8 @@ fn open_local(target: Target, cols: u16, rows: u16, term_type: &str) -> Result<C
     spawn_reader(reader, etx, |d| d.to_vec());
     let master = Mutex::new(pair.master);
     Ok(Connection {
+        term_type_fn: None,
+        announced_type: String::new(),
         cleanup: Some(Box::new(move || {
             let _ = killer.kill();
         })),
@@ -450,7 +471,18 @@ fn open_telnet(host: &str, port: u16, cols: u16, rows: u16, term_type: &str) -> 
     let closer = stream.try_clone().map_err(|e| e.to_string())?;
     let zf = Arc::clone(&filter);
     let break_stream = stream;
+    let type_stream = break_stream.try_clone().map_err(|e| e.to_string())?;
+    let tf = Arc::clone(&filter);
     Ok(Connection {
+        announced_type: String::new(),
+        term_type_fn: Some(Box::new(move |name| {
+            let out = tf.lock().map(|mut f| f.set_terminal_type(name)).unwrap_or_default();
+            let sent = !out.is_empty();
+            if sent {
+                let _ = (&type_stream).write_all(&out);
+            }
+            sent
+        })),
         cleanup: Some(Box::new(move || {
             let _ = closer.shutdown(std::net::Shutdown::Both);
         })),
@@ -486,6 +518,8 @@ fn open_serial(port: &str, line: SerialLine) -> Result<Connection, String> {
     let writer = sp.try_clone().map_err(|e| e.to_string())?;
     let breaker = Mutex::new(sp);
     Ok(Connection {
+        term_type_fn: None,
+        announced_type: String::new(),
         cleanup: None,
         events: erx,
         writer: spawn_writer(writer, |b| b.to_vec()),
@@ -559,6 +593,53 @@ mod tests {
         // First the DO SGA reply, then the typed text with CR NUL.
         assert!(seen.starts_with(&[255, 253, 3]), "{seen:?}");
         assert!(seen.ends_with(b"hi\r\0"));
+    }
+
+    #[test]
+    fn a_telnet_connection_tells_the_host_a_new_terminal_type() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let read_until = |s: &mut TcpStream, tail: &[u8]| {
+                let (mut got, mut buf) = (Vec::new(), [0u8; 64]);
+                while !got.ends_with(tail) {
+                    let n = s.read(&mut buf).unwrap();
+                    assert!(n > 0, "closed early: {got:?}");
+                    got.extend_from_slice(&buf[..n]);
+                }
+                got
+            };
+            // Ask for the terminal type, as a Telnet host does at login.
+            s.write_all(&[255, 253, 24]).unwrap();
+            assert_eq!(read_until(&mut s, &[255, 251, 24]), [255, 251, 24]);
+            s.write_all(&[255, 250, 24, 1, 255, 240]).unwrap();
+            let first = read_until(&mut s, &[255, 240]);
+            // The client announces the option again; the host asks once more.
+            let again = read_until(&mut s, &[255, 251, 24]);
+            s.write_all(&[255, 253, 24, 255, 250, 24, 1, 255, 240]).unwrap();
+            let second = read_until(&mut s, &[255, 240]);
+            (first, again, second)
+        });
+        let mut c = Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None, "vt520").unwrap();
+        // Let the first exchange finish, then change the type.
+        thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(c.terminal_type_changed("vt520"), None, "unchanged");
+        assert_eq!(c.terminal_type_changed("vt525"), Some(true));
+        assert_eq!(c.terminal_type_changed("vt525"), None, "only once");
+        let (first, again, second) = server.join().unwrap();
+        assert!(first.ends_with(b"VT520\xff\xf0"), "{first:?}");
+        assert_eq!(again, [255, 251, 24]);
+        assert!(second.ends_with(b"VT525\xff\xf0"), "{second:?}");
+    }
+
+    #[test]
+    fn only_telnet_can_send_a_terminal_type_again() {
+        let mut c = Connection::from_parts(mpsc::channel().1, mpsc::channel().0, None, None);
+        c.announced_type = "vt520".into();
+        assert_eq!(c.terminal_type_changed("vt525"), Some(false), "applies from the next connection");
+        let mut serial_like = Connection::from_parts(mpsc::channel().1, mpsc::channel().0, None, None);
+        assert_eq!(serial_like.terminal_type_changed("vt525"), None, "no terminal type to tell");
     }
 
     #[test]

@@ -201,16 +201,24 @@ pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> boo
         ui.separator();
         ui.strong("Terminal type");
         ui.horizontal(|ui| {
-            ui.label("Tell the host this terminal is");
-            ui.add(egui::TextEdit::singleline(&mut prefs.terminal_type).desired_width(150.0).hint_text(DEFAULT_TERMINAL_TYPE));
-            egui::ComboBox::from_id_salt("terminal-type").selected_text("choose").show_ui(ui, |ui| {
-                for t in TERMINAL_TYPES {
-                    ui.selectable_value(&mut prefs.terminal_type, t.to_string(), t);
-                }
-            });
+            ui.label("Name given to the host");
+            let preset = TERMINAL_TYPES.contains(&prefs.terminal_type.as_str());
+            egui::ComboBox::from_id_salt("terminal-type")
+                .selected_text(if preset { prefs.terminal_type.as_str() } else { "Other..." })
+                .show_ui(ui, |ui| {
+                    for t in TERMINAL_TYPES {
+                        ui.selectable_value(&mut prefs.terminal_type, t.to_string(), t);
+                    }
+                    if ui.selectable_label(!preset, "Other...").clicked() && preset {
+                        prefs.terminal_type.clear();
+                    }
+                });
+            if !preset {
+                ui.add(egui::TextEdit::singleline(&mut prefs.terminal_type).desired_width(150.0).hint_text(DEFAULT_TERMINAL_TYPE));
+            }
         });
         ui.small(
-            "Sent as TERM to a local shell, in the SSH request and over Telnet. A host sends colour only if its terminal              database says this type has it, and vt520 does not: choose vt525 for 8 colours. xterm-256color gets 256 colours              and true colour from most programs, but it also promises xterm features this terminal lacks (such as the              alternate screen), so vt525 is the safer choice. Applies from the next connection.",
+            "The name a host looks up in its terminal database (TERM) to learn what this terminal can do, sent when the connection starts. It is separate from the Set-Up's \"Terminal ID to host\", which is what the terminal answers              when the host asks \"what are you?\". A host sends colour only if its database says this name has it, and vt520              does not: choose vt525 for 8 colours. xterm-256color gets 256 colours and true colour from most programs, but              also promises xterm features this terminal lacks (such as the alternate screen), so vt525 is the safer choice.              Applies from the next connection; Telnet is also told straight away, though many hosts read it only at login.",
         );
         ui.separator();
         ui.strong("Scroll-back");
