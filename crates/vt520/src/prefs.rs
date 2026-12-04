@@ -21,6 +21,14 @@ pub struct Prefs {
     pub resize: ResizeMode,
     /// "white", "green" or "amber".
     pub colors: String,
+    /// Show the colours hosts ask for with SGR (the 16 colours, the 256-colour palette and true colour).
+    /// Off gives the monochrome VT520, which ignores them.
+    pub ansi_colors: bool,
+    /// The terminal type told to the host (`TERM` for a local shell, the SSH pty request, Telnet's
+    /// TERMINAL-TYPE). A host sends colour only if its terminfo says this type has it, and `vt520` does not.
+    pub terminal_type: String,
+    /// Bold text in one of the standard colours 0-7 is drawn in its bright form, as most terminals do.
+    pub bold_is_bright: bool,
     /// Cell height in pixels of the built-in font when the window does not scale it.
     pub font_height: usize,
     /// Whole-pixel magnification of a BDF font when the window does not scale it.
@@ -45,7 +53,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { resize: ResizeMode::default(), colors: "white".into(), font_height: 16, bdf_scale: 1, trace: false, font_file: String::new(), utf8: true, close_on_disconnect: false, ssh_prompts_in_terminal: false, offer_to_save_password: true, scrollback_lines: DEFAULT_SCROLLBACK_LINES }
+        Prefs { resize: ResizeMode::default(), colors: "white".into(), ansi_colors: true, terminal_type: DEFAULT_TERMINAL_TYPE.into(), bold_is_bright: true, font_height: 16, bdf_scale: 1, trace: false, font_file: String::new(), utf8: true, close_on_disconnect: false, ssh_prompts_in_terminal: false, offer_to_save_password: true, scrollback_lines: DEFAULT_SCROLLBACK_LINES }
     }
 }
 
@@ -65,6 +73,17 @@ impl Prefs {
         std::fs::write(path, serde_json::to_string_pretty(self).unwrap_or_default())
     }
 
+    /// The terminal type to announce: what was set, or `vt520` if it is empty or has anything but letters,
+    /// digits and `-._+`.
+    pub fn term_type(&self) -> &str {
+        let t = self.terminal_type.trim();
+        if t.is_empty() || !t.chars().all(|c| c.is_ascii_alphanumeric() || "-._+".contains(c)) {
+            DEFAULT_TERMINAL_TYPE
+        } else {
+            t
+        }
+    }
+
     pub fn clamped(mut self) -> Prefs {
         self.font_height = self.font_height.clamp(MIN_FONT_HEIGHT, MAX_FONT_HEIGHT);
         self.bdf_scale = self.bdf_scale.clamp(1, 6);
@@ -73,6 +92,10 @@ impl Prefs {
     }
 }
 
+pub const DEFAULT_TERMINAL_TYPE: &str = "vt520";
+/// Terminal types offered in Preferences. `vt525` is the colour VT520 and has 8 colours in terminfo;
+/// `xterm-256color` promises 256 colours but also xterm features this emulator lacks.
+pub const TERMINAL_TYPES: [&str; 3] = ["vt520", "vt525", "xterm-256color"];
 pub const MIN_FONT_HEIGHT: usize = 8;
 pub const MAX_FONT_HEIGHT: usize = 64;
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
@@ -81,6 +104,16 @@ pub const MAX_SCROLLBACK_LINES: usize = 100_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_terminal_type_falls_back_to_vt520_when_it_is_unusable() {
+        let with = |t: &str| Prefs { terminal_type: t.into(), ..Prefs::default() };
+        assert_eq!(with("vt525").term_type(), "vt525");
+        assert_eq!(with(" xterm-256color ").term_type(), "xterm-256color");
+        for bad in ["", "  ", "vt 520", "a;b", "x	y"] {
+            assert_eq!(with(bad).term_type(), "vt520", "{bad:?}");
+        }
+    }
 
     #[test]
     fn missing_file_gives_defaults_and_partial_files_fill_in() {
@@ -93,6 +126,11 @@ mod tests {
         assert_eq!(p.resize, ResizeMode::ChangeSize);
         assert_eq!(p.font_height, MAX_FONT_HEIGHT, "out-of-range values are clamped");
         assert_eq!(p.colors, "white");
+        assert!(p.ansi_colors && p.bold_is_bright, "a file from before colour support shows colour, bold as bright");
+        assert_eq!(p.term_type(), "vt520");
+        std::fs::write(&path, r#"{"ansi_colors": false}"#).unwrap();
+        assert!(!Prefs::load(&path).unwrap().ansi_colors);
+        std::fs::write(&path, r#"{"resize": "change_size", "font_height": 500}"#).unwrap();
         assert_eq!(p.scrollback_lines, 10_000, "scroll-back defaults to 10,000 lines");
         std::fs::write(&path, r#"{"scrollback_lines": 5000000}"#).unwrap();
         assert_eq!(Prefs::load(&path).unwrap().scrollback_lines, MAX_SCROLLBACK_LINES);

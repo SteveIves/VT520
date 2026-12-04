@@ -3,7 +3,7 @@
 //! the defaults that new profiles start from. Saving and applying changes is the caller's job.
 
 use crate::layout;
-use crate::prefs::{Prefs, ResizeMode, MAX_FONT_HEIGHT, MAX_SCROLLBACK_LINES, MIN_FONT_HEIGHT};
+use crate::prefs::{Prefs, ResizeMode, DEFAULT_TERMINAL_TYPE, MAX_FONT_HEIGHT, MAX_SCROLLBACK_LINES, MIN_FONT_HEIGHT, TERMINAL_TYPES};
 use crate::profiles::Endpoint;
 use crate::tabs;
 use eframe::egui::{self, Vec2};
@@ -190,6 +190,28 @@ pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> boo
                 }
             });
         });
+        ui.checkbox(&mut prefs.ansi_colors, "Show ANSI colours");
+        ui.small(
+            "Shows the colours a host asks for: the 16 standard colours, the 256-colour palette and true colour.              The real VT520 is monochrome, so turn it off for the strict look; text then uses only the screen colour.",
+        );
+        ui.add_enabled(
+            prefs.ansi_colors,
+            egui::Checkbox::new(&mut prefs.bold_is_bright, "Show bold text in the bright form of its colour"),
+        );
+        ui.separator();
+        ui.strong("Terminal type");
+        ui.horizontal(|ui| {
+            ui.label("Tell the host this terminal is");
+            ui.add(egui::TextEdit::singleline(&mut prefs.terminal_type).desired_width(150.0).hint_text(DEFAULT_TERMINAL_TYPE));
+            egui::ComboBox::from_id_salt("terminal-type").selected_text("choose").show_ui(ui, |ui| {
+                for t in TERMINAL_TYPES {
+                    ui.selectable_value(&mut prefs.terminal_type, t.to_string(), t);
+                }
+            });
+        });
+        ui.small(
+            "Sent as TERM to a local shell, in the SSH request and over Telnet. A host sends colour only if its terminal              database says this type has it, and vt520 does not: choose vt525 for 8 colours. xterm-256color gets 256 colours              and true colour from most programs, but it also promises xterm features this terminal lacks (such as the              alternate screen), so vt525 is the safer choice. Applies from the next connection.",
+        );
         ui.separator();
         ui.strong("Scroll-back");
         ui.horizontal(|ui| {

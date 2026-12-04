@@ -264,13 +264,13 @@ impl Connection {
 
     /// Open a connection. `cols`/`rows` give the initial terminal size. `ask` lets the connection
     /// put questions to the user (SSH passwords and host keys).
-    pub fn open(target: Target, cols: u16, rows: u16, ask: Option<Interaction>) -> Result<Connection, String> {
+    pub fn open(target: Target, cols: u16, rows: u16, ask: Option<Interaction>, term_type: &str) -> Result<Connection, String> {
         match target.clone() {
-            Target::Local { .. } => open_local(target, cols, rows),
-            Target::Wsl { .. } if cfg!(windows) => open_local(target, cols, rows),
+            Target::Local { .. } => open_local(target, cols, rows, term_type),
+            Target::Wsl { .. } if cfg!(windows) => open_local(target, cols, rows, term_type),
             Target::Wsl { .. } => Err("WSL is only available on Windows".into()),
-            Target::Ssh { user, host, port } => crate::ssh::open(&user, &host, port, cols, rows, ask),
-            Target::Telnet { host, port } => open_telnet(&host, port, cols, rows),
+            Target::Ssh { user, host, port } => crate::ssh::open(&user, &host, port, cols, rows, ask, term_type),
+            Target::Telnet { host, port } => open_telnet(&host, port, cols, rows, term_type),
             Target::Serial { port, line } => open_serial(&port, line),
         }
     }
@@ -333,7 +333,7 @@ fn spawn_reader<R: Read + Send + 'static>(mut r: R, events: Sender<Event>, mut f
     });
 }
 
-fn open_local(target: Target, cols: u16, rows: u16) -> Result<Connection, String> {
+fn open_local(target: Target, cols: u16, rows: u16, term_type: &str) -> Result<Connection, String> {
     use portable_pty::{native_pty_system, CommandBuilder, PtySize};
     let size = PtySize { rows, cols, pixel_width: 0, pixel_height: 0 };
     let pair = native_pty_system().openpty(size).map_err(|e| e.to_string())?;
@@ -345,7 +345,7 @@ fn open_local(target: Target, cols: u16, rows: u16) -> Result<Connection, String
         c.args(args);
         c
     };
-    cmd.env("TERM", "vt520");
+    cmd.env("TERM", term_type);
     if let Some(dir) = target.start_directory() {
         if !dir.is_dir() {
             return Err(format!("the start directory {} does not exist", dir.display()));
@@ -424,10 +424,10 @@ fn connect_with_timeout(host: &str, port: u16) -> Result<TcpStream, String> {
     Err(last.unwrap_or_else(|| format!("{host}: no address found")))
 }
 
-fn open_telnet(host: &str, port: u16, cols: u16, rows: u16) -> Result<Connection, String> {
+fn open_telnet(host: &str, port: u16, cols: u16, rows: u16, term_type: &str) -> Result<Connection, String> {
     let stream = connect_with_timeout(host, port)?;
     let _ = stream.set_nodelay(true);
-    let filter = Arc::new(Mutex::new(TelnetFilter::new("VT520", cols, rows)));
+    let filter = Arc::new(Mutex::new(TelnetFilter::new(&term_type.to_ascii_uppercase(), cols, rows)));
     let (etx, erx) = mpsc::channel();
 
     // Replies to negotiation are written straight to the socket from the reader thread.
@@ -551,7 +551,7 @@ mod tests {
             }
             got
         });
-        let c = Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None).unwrap();
+        let c = Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None, "vt520").unwrap();
         let got = collect(&c, b"login: ");
         assert!(got.ends_with(b"login: "), "IAC sequences must be stripped: {got:?}");
         c.send(b"hi\r".to_vec());
@@ -566,7 +566,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
-        assert!(Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None).is_err());
+        assert!(Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None, "vt520").is_err());
     }
 
     #[test]
@@ -574,7 +574,7 @@ mod tests {
         // 192.0.2.0/24 is reserved for documentation: nothing answers, so the connection attempt
         // either fails at once or has to be abandoned by our own timeout.
         let start = Instant::now();
-        let r = Connection::open(Target::Telnet { host: "192.0.2.1".into(), port: 23 }, 80, 24, None);
+        let r = Connection::open(Target::Telnet { host: "192.0.2.1".into(), port: 23 }, 80, 24, None, "vt520");
         assert!(r.is_err());
         assert!(start.elapsed() < Duration::from_secs(4), "took {:?}", start.elapsed());
     }
@@ -588,7 +588,7 @@ mod tests {
         // Bad names are refused before anything is sent (and SSH needs a way to ask questions).
         for (u, h) in [("a b", "h"), ("", ""), ("", "h h")] {
             let t = Target::Ssh { user: u.into(), host: h.into(), port: 22 };
-            assert!(Connection::open(t, 80, 24, None).is_err(), "{u:?} {h:?}");
+            assert!(Connection::open(t, 80, 24, None, "vt520").is_err(), "{u:?} {h:?}");
         }
     }
 
@@ -623,7 +623,7 @@ mod tests {
     #[test]
     fn a_start_directory_that_does_not_exist_is_reported() {
         let target = Target::Local { command: String::new(), args: String::new(), directory: "vt520-no-such-folder-anywhere".into() };
-        let e = Connection::open(target, 80, 24, None).err().expect("it cannot start there");
+        let e = Connection::open(target, 80, 24, None, "vt520").err().expect("it cannot start there");
         assert!(e.contains("start directory") && e.contains("vt520-no-such-folder-anywhere"), "{e}");
     }
 
@@ -633,7 +633,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vt520-cwd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let target = Target::Local { command: "cmd.exe".into(), args: "/D /C cd".into(), directory: dir.display().to_string() };
-        let c = Connection::open(target, 120, 24, None).unwrap();
+        let c = Connection::open(target, 120, 24, None, "vt520").unwrap();
         let mut got = String::new();
         let end = Instant::now() + Duration::from_secs(10);
         while !got.contains(&format!("vt520-cwd-{}", std::process::id())) && Instant::now() < end {
@@ -717,7 +717,7 @@ mod tests {
     #[test]
     fn wsl_cannot_be_opened_away_from_windows() {
         let target = Target::Wsl { distribution: String::new(), user: String::new(), directory: String::new() };
-        assert!(Connection::open(target, 80, 24, None).err().unwrap().contains("only available on Windows"));
+        assert!(Connection::open(target, 80, 24, None, "vt520").err().unwrap().contains("only available on Windows"));
     }
 
     #[test]

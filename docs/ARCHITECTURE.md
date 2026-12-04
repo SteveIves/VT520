@@ -76,6 +76,13 @@ S7C1T/S8C1T, LS2/LS3 and the right-hand locking shifts, SS2/SS3, DECNKM and DECS
 designation of G2/G3 or any set but ASCII, the national sets and DEC Special Graphics. It also clears the
 eighth bit of received bytes (not in UTF-8 mode). Tests: `crates/vt520-core/tests/level_gating.rs`.
 
+ANSI colour is an extension (the VT520 is monochrome; the manual has SGR 30-49 only for the VT525). The core always
+stores it: `Attr` is `{ flags, fg, bg }` with `Color::{Default, Indexed, Rgb}`, SGR 30-37, 40-47, 90-107, 39, 49, and
+38/48 in `;` and `:` forms are read, and erase, insert, delete and scroll leave blanks with the current background
+(background-colour erase, as xterm; DECERA, DECSERA and DECALN excepted). Whether it is shown is the renderer's
+`ColorMode` (the `ansi_colors` preference), and hosts only send it for a `TERM` whose terminfo has colour (the
+`terminal_type` preference). Tests: `crates/vt520-core/tests/colour.rs`, `crates/vt520/src/palette.rs`.
+
 Known deviation from the manual, because real hosts need it: ECH (erase character), ICH, DECSED, DECSEL and
 DECSCA work in VT200 mode (level 2) and above, although the VT520 manual lists them as level 4 only. The
 VT420 manual (Table 4-1), the VT220 and VT320 manuals ("VT300 mode only") all say only level 1 lacks them.

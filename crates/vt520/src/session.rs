@@ -84,7 +84,7 @@ impl Session {
     #[cfg(test)]
     pub fn open(target: Target, config: TerminalConfig, style: Style) -> Result<Session, String> {
         let term = Terminal::with_config(config);
-        let conn = Connection::open(target.clone(), term.cols() as u16, term.rows() as u16, None)?;
+        let conn = Connection::open(target.clone(), term.cols() as u16, term.rows() as u16, None, "vt520")?;
         Ok(Session::with_connection(target, conn, term, style))
     }
 
@@ -493,7 +493,7 @@ impl Session {
     /// Open a new connection to the same target.
     pub fn reconnect(&mut self) {
         let (cols, rows) = (self.term.cols() as u16, self.term.rows() as u16);
-        match Connection::open(self.target.clone(), cols, rows, None) {
+        match Connection::open(self.target.clone(), cols, rows, None, self.prefs.term_type()) {
             Ok(conn) => self.attach(conn),
             Err(e) => self.reconnect_failed(&e),
         }
@@ -660,7 +660,7 @@ mod tests {
         assert!(!s.want_reconnect);
 
         // The connection opens: the tab carries on as a normal session.
-        let conn = Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None).unwrap();
+        let conn = Connection::open(Target::Telnet { host: "127.0.0.1".into(), port }, 80, 24, None, "vt520").unwrap();
         s.term.feed(b"\x1b[?7h"); // a mode in effect when the connection opens
         otx.send(Ok(conn)).unwrap();
         wait_for(&mut s, "welcome");

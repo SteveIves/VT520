@@ -9,6 +9,7 @@ mod input;
 mod jumplist;
 mod keytap;
 mod layout;
+mod palette;
 mod prefs;
 mod profiles;
 mod render;
