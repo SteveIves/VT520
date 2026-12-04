@@ -18,6 +18,11 @@ that behaves like a VT520 in VT mode (the ASCII emulations and the VT525 colour 
 included), driven from a PC keyboard, and it connects to modern hosts as well as old ones. Windows
 is the first target.
 
+## Documentation
+
+The user guide, with how to download, install, configure profiles and connect, is at
+**<https://steveives.github.io/VT520/>** (its source is in `site/`; see [docs/SITE.md](docs/SITE.md)).
+
 ## Installing
 
 Download the package for your system from the

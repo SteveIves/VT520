@@ -6,7 +6,7 @@ use super::*;
 
 /// Where the project lives. The repository address is the one in `Cargo.toml`.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
-/// GitHub Pages for the repository; not published yet.
+/// GitHub Pages for the repository: the user guide, published from `site/`.
 const DOCUMENTATION: &str = "https://steveives.github.io/VT520/";
 const DESCRIPTION: &str = "A software emulation of the DEC VT520 terminal: a tabbed desktop application that \
 connects over SSH, Telnet, serial ports and local shells, and behaves like a VT520 in VT mode.";
