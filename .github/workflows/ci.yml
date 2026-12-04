@@ -22,3 +22,34 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace --locked
+
+  esctest:
+    # Conformance run: the core behind pipes, checked against the failures expected in
+    # tools/esctest/baseline.txt. esctest is GPL-2.0: it is cloned here and converted in the runner's
+    # temp folder, and nothing of it is committed.
+    runs-on: ubuntu-latest
+    env:
+      ESCTEST_COMMIT: 0440bbff66b45bd3ae4de772c91c23670c899bd7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12" # prepare.py needs lib2to3, which Python 3.13 removed
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Get esctest
+        run: |
+          git clone https://github.com/migueldeicaza/esctest.git "$RUNNER_TEMP/esctest-src"
+          git -C "$RUNNER_TEMP/esctest-src" checkout "$ESCTEST_COMMIT"
+      - name: Run esctest
+        run: sh tools/esctest/run.sh "$RUNNER_TEMP/esctest-src/esctest" "$RUNNER_TEMP/esctest-work"
+      - name: Compare with the baseline
+        run: python tools/esctest/compare.py "$RUNNER_TEMP/esctest-work/esctest.out" tools/esctest/baseline.txt
+      - name: Keep the output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esctest-output
+          path: |
+            ${{ runner.temp }}/esctest-work/esctest.out
+            ${{ runner.temp }}/esctest-work/failures.txt

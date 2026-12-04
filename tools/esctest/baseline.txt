@@ -1,0 +1,134 @@
+# esctest failures expected from vt520-testhost (see docs/ESCTEST.md and compare.py).
+#
+# One test per line: `Class.test_name category`. The run fails when a test fails that is not listed here.
+# When a listed test starts to pass, remove its line, so that a later regression in it is caught.
+#
+# Categories, with how well each was checked against EK-VT520-RM (the review is recorded in docs/ESCTEST.md):
+#   xterm-extension  The function is an xterm one that the manual does not define (colours, window
+#                    operations, alternate screens, title modes, reverse wraparound, modes 40/41/1048).
+#                    The 77 colour, window-operation, save/restore and title tests were checked only
+#                    as a group: the manual has no OSC colour or title functions.
+#   sco-console      CSI s / CSI u are SCO Console mode only; in VT mode only DECSC and DECRC work
+#                    (manual Table 6-1).
+#   manual           The core follows the manual where esctest expects xterm behaviour (DECID ignored at
+#                    level 4 and above, Table 5-6 autowrap, no locator, DECMSR memory size, no DSR ?85).
+#   gap              A VT520 feature that is not implemented yet (DECKPM).
+#   unverified       The reason given in docs/ESCTEST.md could not be confirmed from the manual text.
+#   harness          The test fails inside esctest's Python 3 conversion, so it says nothing about the core.
+#
+ANSIRCTests.test_SaveRestoreCursor_AltVsMain sco-console
+ANSIRCTests.test_SaveRestoreCursor_Basic sco-console
+ANSIRCTests.test_SaveRestoreCursor_MoveToHomeWhenNotSaved sco-console
+ANSIRCTests.test_SaveRestoreCursor_Protection sco-console
+ANSIRCTests.test_SaveRestoreCursor_ResetsOriginMode sco-console
+ANSIRCTests.test_SaveRestoreCursor_WorksInLRM sco-console
+ANSIRCTests.test_SaveRestoreCursor_Wrap sco-console
+BSTests.test_BS_ReverseWrapGoesToBottom xterm-extension
+BSTests.test_BS_ReverseWrapWithLeftRight xterm-extension
+BSTests.test_BS_ReversewrapFromLeftEdgeToRightMargin xterm-extension
+BSTests.test_BS_WrapsInWraparoundMode xterm-extension
+ChangeColorTests.test_ChangeColor_CIELab xterm-extension
+ChangeColorTests.test_ChangeColor_CIELuv xterm-extension
+ChangeColorTests.test_ChangeColor_CIEXYZ xterm-extension
+ChangeColorTests.test_ChangeColor_CIEuvY xterm-extension
+ChangeColorTests.test_ChangeColor_CIExyY xterm-extension
+ChangeColorTests.test_ChangeColor_Hash12 xterm-extension
+ChangeColorTests.test_ChangeColor_Hash3 xterm-extension
+ChangeColorTests.test_ChangeColor_Hash6 xterm-extension
+ChangeColorTests.test_ChangeColor_Hash9 xterm-extension
+ChangeColorTests.test_ChangeColor_Multiple xterm-extension
+ChangeColorTests.test_ChangeColor_RGB xterm-extension
+ChangeColorTests.test_ChangeColor_RGBI xterm-extension
+ChangeColorTests.test_ChangeColor_TekHVC xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_CIELab xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_CIELuv xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_CIEXYZ xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_CIEuvY xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_CIExyY xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_Hash12 xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_Hash3 xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_Hash6 xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_Hash9 xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_Multiple xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_RGB xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_RGBI xterm-extension
+ChangeDynamicColorTests.test_ChangeDynamicColor_TekHVC xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_CIELab xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_CIELuv xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_CIEXYZ xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_CIEuvY xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_CIExyY xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_Hash12 xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_Hash3 xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_Hash6 xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_Hash9 xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_Multiple xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_RGB xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_RGBI xterm-extension
+ChangeSpecialColorTests.test_ChangeSpecialColor_TekHVC xterm-extension
+DECDSRTests.test_DECDSR_DECMSR manual
+DECDSRTests.test_DECDSR_DSRDECLocatorStatus manual
+DECDSRTests.test_DECDSR_DSRMultipleSessionStatus manual
+DECDSRTests.test_DECDSR_DSRXtermLocatorStatus manual
+DECDSRTests.test_DECDSR_LocatorType manual
+DECIDTests.test_DECID_8bit manual
+DECIDTests.test_DECID_Basic manual
+DECRCTests.test_SaveRestoreCursor_AltVsMain xterm-extension
+DECRQMTests.test_DECRQM_DEC_DECKPM gap
+DECSCLTests.test_DECSCL_RISOnChange unverified
+DECSETTests.test_DECSET_ALTBUF xterm-extension
+DECSETTests.test_DECSET_Allow80To132 xterm-extension
+DECSETTests.test_DECSET_DECLRMM_ModeNotResetByDECSTR manual
+DECSETTests.test_DECSET_MoreFix xterm-extension
+DECSETTests.test_DECSET_OPT_ALTBUF xterm-extension
+DECSETTests.test_DECSET_OPT_ALTBUF_CURSOR xterm-extension
+DECSETTests.test_DECSET_ReverseWraparoundLastCol_BS xterm-extension
+DECSETTests.test_DECSET_ReverseWraparound_BS xterm-extension
+DECSETTests.test_DECSET_ReverseWraparound_Multi xterm-extension
+DECSETTests.test_DECSET_SaveRestoreCursor xterm-extension
+DECSETTiteInhibitTests.test_SaveRestoreCursor_AltVsMain xterm-extension
+DECSETTiteInhibitTests.test_SaveRestoreCursor_Basic xterm-extension
+DECSETTiteInhibitTests.test_SaveRestoreCursor_MoveToHomeWhenNotSaved xterm-extension
+DECSETTiteInhibitTests.test_SaveRestoreCursor_Protection xterm-extension
+DECSETTiteInhibitTests.test_SaveRestoreCursor_ResetsOriginMode xterm-extension
+DECSETTiteInhibitTests.test_SaveRestoreCursor_WorksInLRM xterm-extension
+DECSETTiteInhibitTests.test_SaveRestoreCursor_Wrap xterm-extension
+DECSTRTests.test_DECSTR_DECAWM manual
+ManipulateSelectionDataTests.test_ManipulateSelectionData_default harness
+RISTests.test_RIS_ExitAltScreen xterm-extension
+RISTests.test_RIS_ResetTitleMode xterm-extension
+ResetColorTests.test_ResetColor_All xterm-extension
+ResetColorTests.test_ResetColor_Standard xterm-extension
+ResetSpecialColorTests.test_ResetSpecialColor_Dynamic xterm-extension
+ResetSpecialColorTests.test_ResetSpecialColor_Multiple xterm-extension
+ResetSpecialColorTests.test_ResetSpecialColor_Single xterm-extension
+SMTitleTests.test_SMTitle_SetHexQueryHex xterm-extension
+SMTitleTests.test_SMTitle_SetHexQueryUTF8 xterm-extension
+SMTitleTests.test_SMTitle_SetUTF8QueryHex xterm-extension
+SMTitleTests.test_SMTitle_SetUTF8QueryUTF8 xterm-extension
+XtermSaveTests.test_XtermSave_SaveResetState xterm-extension
+XtermSaveTests.test_XtermSave_SaveSetState xterm-extension
+XtermWinopsTests.test_XtermWinops_DECSLPP xterm-extension
+XtermWinopsTests.test_XtermWinops_IconifyDeiconfiy xterm-extension
+XtermWinopsTests.test_XtermWinops_MoveToXY xterm-extension
+XtermWinopsTests.test_XtermWinops_MoveToXY_Defaults xterm-extension
+XtermWinopsTests.test_XtermWinops_PushIconAndWindow_PopIcon xterm-extension
+XtermWinopsTests.test_XtermWinops_PushIconAndWindow_PopIconAndWindow xterm-extension
+XtermWinopsTests.test_XtermWinops_PushIconAndWindow_PopWindow xterm-extension
+XtermWinopsTests.test_XtermWinops_PushIconThenWindowThenPopBoth xterm-extension
+XtermWinopsTests.test_XtermWinops_PushIcon_PopIcon xterm-extension
+XtermWinopsTests.test_XtermWinops_PushMultiplePopMultiple_Icon xterm-extension
+XtermWinopsTests.test_XtermWinops_PushMultiplePopMultiple_Window xterm-extension
+XtermWinopsTests.test_XtermWinops_PushWindow_PopWindow xterm-extension
+XtermWinopsTests.test_XtermWinops_ReportIconLabel xterm-extension
+XtermWinopsTests.test_XtermWinops_ReportWindowLabel xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizeChars_BothParameters xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizeChars_DefaultHeight xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizeChars_DefaultWidth xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizeChars_ZeroHeight xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizeChars_ZeroWidth xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizePixels_BothParameters xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizePixels_OmittedHeight xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizePixels_OmittedWidth xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizePixels_ZeroHeight xterm-extension
+XtermWinopsTests.test_XtermWinops_ResizePixels_ZeroWidth xterm-extension

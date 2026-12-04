@@ -19,6 +19,15 @@ lib2to3 is not in Python 3.13+, so the conversion uses `python3` inside WSL if n
 `vt520-testhost` also answers the xterm window-size queries esctest uses to learn the screen size
 (`CSI 18 t`). Those are not VT520 functions, so they never reach the core.
 
+## In CI
+
+The `esctest` job in `.github/workflows/ci.yml` runs this on Ubuntu (Python 3.12, because `prepare.py` needs
+`lib2to3`) against a pinned esctest commit, then runs `tools/esctest/compare.py`. The job fails when a test
+fails that is not listed in `tools/esctest/baseline.txt`. Each line there carries a category that says why the
+failure is expected and how well that was checked. When a listed test starts to pass, the job says so; remove
+its line so that a later regression in it is caught. To change the pinned commit, change `ESCTEST_COMMIT`
+and review the diff in failures.
+
 ## What `prepare.py` changes, and why
 
 - Pipes instead of a tty; Python 3 fixes (float division, log encoding).
