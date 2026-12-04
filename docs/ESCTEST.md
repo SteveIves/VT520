@@ -40,10 +40,16 @@ mode 40/41 (80/132 allow, "more fix"), selection data (OSC 52), DECELR locator r
 |---|---|---|
 | DECSTR_DECAWM, DECSET_DECLRMM_ModeNotResetByDECSTR | DECSTR leaves autowrap off (Table 5-6) | autowrap on after reset (xterm quirk; esctest turns it on in its own reset) |
 | DECID_Basic, DECID_8bit | DECID is ignored at VT level 4 and above | a reply |
-| DECRQM_DEC_DECKPM | mode 81 is not in Table 5-5 | recognised |
 | DECDSR_DECMSR | The VT520 has 6 KB of macro space; DECMSR reports free space in 16-byte units (384 when empty) | 0 (esctest assumes no macro support) |
 | DECDSR_DSRMultipleSessionStatus | reply format not given | a reply |
 | DECSCL_RISOnChange | DECSCL does a hard reset (core does); the test then uses DECRQCRA at level 1, but DECRQCRA is level 4+ so a real VT520 would not answer | answer |
+
+**Known gap, not a disagreement:** `DECRQM_DEC_DECKPM` fails because DECKPM (key position mode,
+`CSI ? 81 h/l`) is a real VT520 mode that is not implemented. The core ignores the sequence and DECRQM
+reports 0 (not recognised), which is honest while the keyboard still sends character codes. The manual
+also leaves `?81` out of the DECRQM tables (5-3 and 5-5) although SM/RM accept it, so it does not say what
+DECRQM should report. Implementing it means extended keyboard reports (DECEKBD) and DECSMKR in the keyboard
+crate; see `docs/KEYBOARD.md`.
 
 ## Decisions where the manual is silent or ambiguous
 
