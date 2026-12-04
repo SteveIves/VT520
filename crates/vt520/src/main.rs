@@ -112,6 +112,20 @@ fn profile_argument(args: impl IntoIterator<Item = String>) -> Option<String> {
     None
 }
 
+/// How frames reach the screen. eframe's own choice is vsync with two frames queued ahead, which suits an
+/// animation and costs a terminal one or two refresh intervals on every typed character (more where
+/// the frames are drawn by the CPU, as on a machine with no GPU). Here one frame at most is queued and
+/// vsync is off, falling back to vsync where the system cannot do without it. Frames are only drawn when
+/// there is something new to show, so nothing runs flat out while the window is idle. Set `VT520_VSYNC=1`
+/// to go back to waiting for vsync.
+fn present_config() -> eframe::SurfaceConfig {
+    let vsync = std::env::var("VT520_VSYNC").is_ok_and(|v| !matches!(v.trim(), "" | "0"));
+    eframe::SurfaceConfig {
+        present_mode: if vsync { eframe::wgpu::PresentMode::AutoVsync } else { eframe::wgpu::PresentMode::AutoNoVsync },
+        desired_maximum_frame_latency: Some(1),
+    }
+}
+
 fn main() -> eframe::Result {
     #[cfg(windows)]
     use_parent_console();
@@ -143,6 +157,7 @@ fn main() -> eframe::Result {
     }
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    options.wgpu_options.surface = present_config();
     // Num Lock, the keypad's top row and Alt+F3..F10 never reach egui; take them from the message loop.
     #[cfg(windows)]
     {

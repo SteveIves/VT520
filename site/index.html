@@ -736,11 +736,12 @@ Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></p
     <tr><td>The WSL type is greyed out</td><td>It only works on Windows with WSL and at least one distribution installed: <code>wsl --install</code>.</td></tr>
     <tr><td>A serial port is not listed, or cannot be opened</td><td>Another program may have it open, or you may not have permission (on Linux, being in the <code>dialout</code> group is usually needed). Type its name into the Port box if it is not detected.</td></tr>
     <tr><td>Alt+F4 does not close the window</td><td>In a connected terminal on Windows it is F14. Use the window's close button; see <a href="#keyboard">The keyboard</a>.</td></tr>
+    <tr><td>Typing feels slow, or the window is sluggish</td><td>The <a href="#about">About</a> view says what draws the window. On a machine with no graphics hardware (a virtual machine, say) it is a CPU adapter such as <em>Microsoft Basic Render Driver</em>, and every frame is slow. Frames are not held back for the screen's refresh by default; if that causes trouble, set the environment variable <code>VT520_VSYNC=1</code> to wait for it. To see where the time goes, turn on <em>Log host traffic</em> in Preferences and type: the lines marked <code>frame:</code> in <code>trace.log</code> give the time between frames and what the last one cost to draw, next to the keys sent (<code>&gt;</code>) and the echoes received (<code>&lt;</code>).</td></tr>
     <tr><td>A host misbehaves</td><td>Turn on <em>Log host traffic</em> in Preferences, reproduce it, and attach <code>trace.log</code> to a bug report (after checking it for anything private such as passwords you typed).</td></tr>
   </tbody>
 </table>
 
-<h3>About, and reporting problems</h3>
+<h3 id="about">About, and reporting problems</h3>
 <p>
   The <strong>(i)</strong> button at the right end of the tab strip opens the <strong>About</strong> view, with the
   version number, a short description, the licence text, and links to this guide and the repository (first column) and to request a
