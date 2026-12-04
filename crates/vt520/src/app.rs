@@ -603,7 +603,7 @@ impl App {
         let (cell, mag) = match bdf {
             None => {
                 let c = if change {
-                    layout::builtin_cell(prefs.font_height)
+                    layout::builtin_cell(layout::physical(prefs.font_height, ppp))
                 } else {
                     layout::fit_builtin_cell(avail_px.x, avail_px.y, cols, rows)
                 };
@@ -611,7 +611,7 @@ impl App {
             }
             Some(f) => {
                 let c = (f.cell_w, f.cell_h);
-                (c, if change { prefs.bdf_scale } else { layout::fit_int_scale(avail_px.x, avail_px.y, c, cols, rows) })
+                (c, if change { layout::physical(prefs.bdf_scale, ppp) } else { layout::fit_int_scale(avail_px.x, avail_px.y, c, cols, rows) })
             }
         };
         if bdf.is_none() && ((self.atlas.cell_w, self.atlas.cell_h) != cell || self.atlas_dirty) {

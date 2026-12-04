@@ -597,6 +597,7 @@ impl App {
                     }
                     let info = PrefsInfo {
                         has_user_font: user_font.is_some(),
+                        pixels_per_point: ui.ctx().pixels_per_point(),
                         font_error: pages.font_check.1.clone(),
                         trace_path: config_dir().join("trace.log").display().to_string(),
                         font_note: match user_font {

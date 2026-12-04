@@ -2,6 +2,7 @@
 //! details. They work on whatever values they are given, so the same page edits a saved profile or
 //! the defaults that new profiles start from. Saving and applying changes is the caller's job.
 
+use crate::layout;
 use crate::prefs::{Prefs, ResizeMode, MAX_FONT_HEIGHT, MIN_FONT_HEIGHT};
 use crate::profiles::Endpoint;
 use crate::tabs;
@@ -140,10 +141,20 @@ pub fn setup_page(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, m
 pub struct PrefsInfo {
     /// A BDF font is installed, so the size is a magnification rather than a pixel height.
     pub has_user_font: bool,
+    /// Physical pixels per point: the display scaling the sizes below are multiplied by.
+    pub pixels_per_point: f32,
     /// Why the chosen TrueType file cannot be used, if it cannot.
     pub font_error: Option<String>,
     pub trace_path: String,
     pub font_note: String,
+}
+
+/// Beside a size set at 100% display scaling: what it comes to on this display, if that differs.
+fn scaling_note(ui: &mut egui::Ui, pixels_per_point: f32, unit: &str, size: usize) {
+    if (pixels_per_point - 1.0).abs() > 0.01 {
+        let actual = layout::physical(size, pixels_per_point);
+        ui.weak(format!("= {actual}{unit} at {}% display scaling", (pixels_per_point * 100.0).round()));
+    }
 }
 
 /// The Preferences page. Returns true if anything changed.
@@ -159,11 +170,13 @@ pub fn prefs_page(ui: &mut egui::Ui, prefs: &mut Prefs, info: &PrefsInfo) -> boo
                     ui.horizontal(|ui| {
                         ui.label("Font magnification");
                         ui.add(egui::DragValue::new(&mut prefs.bdf_scale).range(1..=6));
+                        scaling_note(ui, info.pixels_per_point, "x", prefs.bdf_scale);
                     });
                 } else {
                     ui.horizontal(|ui| {
-                        ui.label("Font height (pixels)");
+                        ui.label("Font height");
                         ui.add(egui::DragValue::new(&mut prefs.font_height).range(MIN_FONT_HEIGHT..=MAX_FONT_HEIGHT));
+                        scaling_note(ui, info.pixels_per_point, " px", prefs.font_height);
                     });
                 }
             });

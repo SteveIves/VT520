@@ -10,9 +10,15 @@ pub fn fit_builtin_cell(avail_w: f32, avail_h: f32, cols: usize, rows: usize) ->
     builtin_cell(by_height.min(by_width).floor() as usize)
 }
 
-/// The built-in font's cell for a given height.
+/// Physical pixels for a size given at 100% display scaling (`pixels_per_point` is 1.0 there).
+pub fn physical(size: usize, pixels_per_point: f32) -> usize {
+    ((size as f32 * pixels_per_point.max(0.25)).round() as usize).max(1)
+}
+
+/// The built-in font's cell for a height in physical pixels. The upper limit leaves room for the
+/// largest preference at high display scaling.
 pub fn builtin_cell(height: usize) -> (usize, usize) {
-    let h = height.clamp(MIN_FONT_HEIGHT, MAX_FONT_HEIGHT);
+    let h = height.clamp(MIN_FONT_HEIGHT, MAX_FONT_HEIGHT * 4);
     (((h as f32) / 2.0).round() as usize, h)
 }
 
@@ -44,6 +50,16 @@ mod tests {
         assert_eq!(fit_builtin_cell(640.0, 1000.0, 80, 24), (8, 16));
         // Absurdly small windows still give a readable minimum.
         assert_eq!(fit_builtin_cell(10.0, 10.0, 80, 24), (4, 8));
+    }
+
+    #[test]
+    fn sizes_follow_display_scaling() {
+        assert_eq!(physical(20, 1.0), 20);
+        assert_eq!(physical(20, 1.5), 30);
+        assert_eq!(physical(20, 2.0), 40);
+        assert_eq!(physical(20, 3.0), 60);
+        assert_eq!(builtin_cell(physical(20, 2.0)), (20, 40));
+        assert_eq!(builtin_cell(physical(MAX_FONT_HEIGHT, 3.0)), (96, 192));
     }
 
     #[test]
