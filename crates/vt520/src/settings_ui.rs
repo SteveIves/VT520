@@ -44,20 +44,24 @@ pub fn setting_row(ui: &mut egui::Ui, cat: &Catalogue, settings: &mut Settings, 
             // The Terminal ID to host depends on the emulation mode: VT100 and VT52 mode offer only the VT100 family,
             // and show the one in effect if an earlier choice does not fit.
             let narrowed = s.id == "terminal_id_to_host";
+            let is_mode = s.id == "emulation_mode";
             let cur = if narrowed { settings.effective_terminal_id().to_string() } else { settings.get_text(&s.id).unwrap_or("").to_string() };
             let allowed = Settings::terminal_ids_for_mode(settings.get_text("emulation_mode").unwrap_or("VT520"));
             ui.horizontal(|ui| {
                 ui.label(&s.label);
                 egui::ComboBox::from_id_salt(&s.id).selected_text(cur.clone()).show_ui(ui, |ui| {
                     for c in s.choices.iter().filter(|c| !narrowed || allowed.contains(&c.as_str())) {
-                        if ui.selectable_label(&cur == c, c).clicked() && settings.set(cat, &s.id, c.as_str()).is_ok() {
-                            changed = true;
+                        if !ui.selectable_label(&cur == c, c).clicked() {
+                            continue;
                         }
+                        // A mode brings its own Terminal ID to host with it.
+                        let done = if is_mode { settings.set_emulation_mode(cat, c) } else { settings.set(cat, &s.id, c.as_str()) };
+                        changed |= done.is_ok();
                     }
                 });
             });
             if narrowed && allowed.len() < s.choices.len() {
-                ui.small("VT100 and VT52 modes announce a VT100-family ID only. Your choice for the other modes is kept.");
+                ui.small("VT100 and VT52 modes announce a VT100-family ID only.");
             }
         }
         SettingKind::Text => {
