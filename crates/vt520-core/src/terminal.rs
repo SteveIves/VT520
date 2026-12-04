@@ -284,6 +284,8 @@ pub(crate) struct Core {
     /// Remember the control sequences that did nothing (for the trace log), up to `UNHANDLED_LIMIT` at a time.
     record_unhandled: bool,
     unhandled: Vec<Vec<u8>>,
+    /// Whether DA1 lists ANSI colour (extension 22), which only the VT525 had; see `Terminal::set_reports_colour`.
+    reports_colour: bool,
     last_char: Option<char>,
     tx_8bit_c1: bool,
     answerback: Vec<u8>,
@@ -368,6 +370,7 @@ impl Core {
             out: Vec::new(),
             record_unhandled: false,
             unhandled: Vec::new(),
+            reports_colour: false,
             last_char: None,
             tx_8bit_c1: false,
             answerback: Vec::new(),
@@ -1583,6 +1586,7 @@ impl Core {
             5 => "?62;1;2;7;8c",
             7 => "?63;1;2;7;8c",
             9 => "?64;1;2;7;8;9;15;18;21c",
+            _ if self.reports_colour => "?65;1;2;7;9;12;18;19;21;22;23;24;42;44;45;46c",
             _ => "?65;1;2;7;9;12;18;19;21;23;24;42;44;45;46c",
         };
         self.send_csi(body);
@@ -2799,8 +2803,17 @@ impl Perform for Core {
             (None, [b'"'], b'p') => {
                 let level = p.get0(0);
                 if (61..=65).contains(&level) {
-                    // Manual: changing the operating level performs a hard reset (RIS).
+                    // Manual: changing the operating level performs a hard reset (RIS), which clears the screen.
+                    // Deliberate deviation: the text and the cursor stay. OpenVMS selects its level after it has
+                    // printed the welcome and last-login lines, and xterm and PuTTY, which do not clear here, show them.
+                    let kept = (self.pages.clone(), self.cur_page, self.row, self.col, self.rows, self.cols);
                     self.hard_reset();
+                    if (self.rows, self.cols, self.pages.len()) == (kept.4, kept.5, kept.0.len()) {
+                        self.pages = kept.0;
+                        self.cur_page = kept.1;
+                        self.row = kept.2;
+                        self.col = kept.3;
+                    }
                     self.level = (level - 60) as u8;
                     if level == 61 {
                         self.tx_8bit_c1 = false;
@@ -3021,6 +3034,12 @@ impl Terminal {
         self.core.archive_screen();
         self.core.hard_reset();
         self.core.resize_window(cols, rows);
+    }
+
+    /// Say in the answer to DA1 that the terminal has ANSI colour (extension 22, as the VT525 does), so a host that
+    /// asks, such as OpenVMS, can turn its colour on. Set when the colours are shown; off by default.
+    pub fn set_reports_colour(&mut self, on: bool) {
+        self.core.reports_colour = on;
     }
 
     /// Switch UTF-8 decoding on or off. In UTF-8 mode valid sequences are placed on the screen as

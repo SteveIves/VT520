@@ -85,6 +85,12 @@ stores it: `Attr` is `{ flags, fg, bg }` with `Color::{Default, Indexed, Rgb}`, 
 `ColorMode` (the `ansi_colors` preference), and hosts only send it for a `TERM` whose terminfo has colour (the
 `terminal_type` preference). Tests: `crates/vt520-core/tests/colour.rs`, `crates/vt520/src/palette.rs`.
 
+DECSCL does the hard reset the manual describes but keeps the screen text and the cursor position (a real VT520 clears the
+screen). OpenVMS selects its level after printing the welcome and last-login lines, and xterm and PuTTY show them.
+A hard reset also keeps a size the window has set (`Core::fitted`) instead of going back to 80x24.
+DA1 lists extension 22 (ANSI colour, as the VT525 does) when the `ansi_colors` preference is on (`Terminal::set_reports_colour`),
+which is how a host such as OpenVMS can learn that it may use colour; `TODO(verify)` that VMS reads it.
+
 Known deviation from the manual, because real hosts need it: ECH (erase character), ICH, DECSED, DECSEL and
 DECSCA work in VT200 mode (level 2) and above, although the VT520 manual lists them as level 4 only. The
 VT420 manual (Table 4-1), the VT220 and VT320 manuals ("VT300 mode only") all say only level 1 lacks them.

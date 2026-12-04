@@ -401,6 +401,7 @@ impl App {
         s.prefs = self.lib.profile(profile).map_or_else(|| self.lib.default_prefs.clone(), |p| p.prefs.clone());
         s.name = self.lib.profile(profile).map(|p| p.name.clone()).unwrap_or_default();
         s.term.set_utf8(s.prefs.utf8);
+        s.term.set_reports_colour(s.prefs.ansi_colors);
         s.term.set_scrollback_limit(s.prefs.scrollback_lines);
         let dir = config_dir();
         let _ = std::fs::create_dir_all(&dir);

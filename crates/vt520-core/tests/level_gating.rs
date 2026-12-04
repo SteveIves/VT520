@@ -166,3 +166,12 @@ fn a_hard_reset_keeps_the_size_the_window_gave_the_display() {
     t.feed(b"\x1bc");
     assert_eq!((t.cols(), t.rows()), (80, 24));
 }
+
+#[test]
+fn da1_lists_ansi_colour_only_when_asked() {
+    let mut t = term("\x1b[c");
+    assert_eq!(reply(&mut t), "\x1b[?65;1;2;7;9;12;18;19;21;23;24;42;44;45;46c");
+    t.set_reports_colour(true);
+    t.feed(b"\x1b[c");
+    assert_eq!(reply(&mut t), "\x1b[?65;1;2;7;9;12;18;19;21;22;23;24;42;44;45;46c");
+}
