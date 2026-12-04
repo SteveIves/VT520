@@ -13,9 +13,10 @@ and can be run by hand from the Actions tab.
 Actions** (or run `gh api -X POST repos/SteveIves/VT520/pages -f build_type=workflow`). Until that is done the
 workflow's deploy step fails.
 
-The privacy policy is not a second copy: `.github/scripts/make-privacy-page.py` makes `site/privacy.html` from
-`PRIVACY.md` (with the guide's style sheet) in the workflow, and the file is not kept in git. Edit `PRIVACY.md`, never
-the generated page. To make it locally: `pip install markdown`, then `python .github/scripts/make-privacy-page.py`.
+The privacy policy and the license are not second copies: `.github/scripts/make-site-pages.py` makes
+`site/privacy.html` from `PRIVACY.md` and `site/license.html` from `LICENSE.md` (with the guide's style sheet) in
+the workflow, and the generated files are not kept in git. Edit the Markdown file, never the generated page. To make
+them locally: `pip install markdown`, then `python .github/scripts/make-site-pages.py`.
 
 To look at the page locally, open `site/index.html` in a browser.
 

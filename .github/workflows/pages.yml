@@ -1,6 +1,6 @@
 name: Pages
 
-# Publishes the user guide in site/, and the privacy policy (PRIVACY.md) as privacy.html beside it, at https://steveives.github.io/VT520/. It runs when the guide changes
+# Publishes the user guide in site/, and the privacy policy and license (PRIVACY.md, LICENSE.md) as privacy.html and license.html beside it, at https://steveives.github.io/VT520/. It runs when the guide changes
 # on master, or from the Actions tab (Run workflow). GitHub Pages must be set to deploy from GitHub
 # Actions once, under Settings, Pages, Build and deployment, Source. See docs/SITE.md.
 
@@ -10,7 +10,8 @@ on:
     paths:
       - "site/**"
       - "PRIVACY.md"
-      - ".github/scripts/make-privacy-page.py"
+      - "LICENSE.md"
+      - ".github/scripts/make-site-pages.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -32,11 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
-      # The privacy policy is PRIVACY.md in the repository; this makes the page that is published beside the guide.
-      - name: Make the privacy page
+      # The privacy policy and the license are Markdown files in the repository; this makes the pages published beside the guide.
+      - name: Make the privacy and license pages
         run: |
           pip install markdown
-          python .github/scripts/make-privacy-page.py
+          python .github/scripts/make-site-pages.py
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
