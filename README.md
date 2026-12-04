@@ -27,8 +27,8 @@ Download the package for your system from the
 | System | Package | Install |
 |---|---|---|
 | Windows (x64 or ARM64) | `.msi` | Double-click it. |
-| Debian, Ubuntu (amd64 or arm64) | `.deb` | `sudo apt install ./vt520_<version>_amd64.deb` |
-| Fedora, RHEL, openSUSE (x86_64 or aarch64) | `.rpm` | `sudo dnf install ./vt520-<version>-1.x86_64.rpm` |
+| Debian, Ubuntu (amd64 or arm64) | `.deb` | `sudo apt install ./vt520-<version>-linux-amd64.deb` |
+| Fedora, RHEL, openSUSE (x86_64 or aarch64) | `.rpm` | `sudo dnf install ./vt520-<version>-linux-x86_64.rpm` |
 | macOS (Apple silicon or Intel) | `.dmg` | Open it and drag VT520 to Applications. |
 
 ### These packages are not signed

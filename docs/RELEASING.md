@@ -34,9 +34,9 @@ Do this after changing anything in `packaging/` or the workflow.
 
 | Platform | File | Built by |
 |---|---|---|
-| Windows x64, ARM64 | `vt520-<version>-x64.msi`, `-arm64.msi` | WiX Toolset v5, `packaging/windows/vt520.wxs` |
-| Debian, Ubuntu (x86_64, ARM64) | `vt520_<version>_amd64.deb`, `_arm64.deb` | `cargo deb` |
-| Fedora, RHEL, openSUSE (x86_64, aarch64) | `vt520-<version>-1.x86_64.rpm`, `-1.aarch64.rpm` | `cargo generate-rpm` |
+| Windows x64, ARM64 | `vt520-<version>-windows-x64.msi`, `-windows-arm64.msi` | WiX Toolset v5, `packaging/windows/vt520.wxs` |
+| Debian, Ubuntu (x86_64, ARM64) | `vt520-<version>-linux-amd64.deb`, `-linux-arm64.deb` | `cargo deb` |
+| Fedora, RHEL, openSUSE (x86_64, aarch64) | `vt520-<version>-linux-x86_64.rpm`, `-linux-aarch64.rpm` | `cargo generate-rpm` |
 | macOS (Apple silicon and Intel) | `VT520-<version>-macos-universal.dmg` | `packaging/macos/make-dmg.sh` |
 
 Each architecture is built on a runner of that architecture. The Linux program is built inside a

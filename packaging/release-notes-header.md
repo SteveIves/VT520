@@ -6,9 +6,9 @@
 
 | Platform | File |
 |---|---|
-| Windows, Intel/AMD 64-bit | `vt520-<version>-x64.msi` |
-| Windows, ARM64 | `vt520-<version>-arm64.msi` |
-| Debian, Ubuntu | `vt520_<version>_amd64.deb`, `vt520_<version>_arm64.deb` |
-| Fedora, RHEL, openSUSE | `vt520-<version>-1.x86_64.rpm`, `vt520-<version>-1.aarch64.rpm` |
+| Windows, Intel/AMD 64-bit | `vt520-<version>-windows-x64.msi` |
+| Windows, ARM64 | `vt520-<version>-windows-arm64.msi` |
+| Debian, Ubuntu | `vt520-<version>-linux-amd64.deb`, `vt520-<version>-linux-arm64.deb` |
+| Fedora, RHEL, openSUSE | `vt520-<version>-linux-x86_64.rpm`, `vt520-<version>-linux-aarch64.rpm` |
 | macOS (Apple silicon and Intel) | `VT520-<version>-macos-universal.dmg` |
 
