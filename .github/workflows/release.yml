@@ -119,7 +119,11 @@ jobs:
           path: dist/*.msi
           if-no-files-found: error
 
-  linux:
+  linux-build:
+    # Only the program is built here, inside Rocky Linux 9: it has the oldest glibc (2.34) of the
+    # distributions the packages support, and a program needs the glibc it was built with. Ubuntu 22.04
+    # (2.35) and anything newer run it too. The packages are made in the next job, because cargo-deb needs
+    # dpkg-shlibdeps (Debian tools) and the install tests need Docker, which a container job does not have.
     needs: check
     strategy:
       fail-fast: false
@@ -127,23 +131,62 @@ jobs:
         include:
           - { arch: x86_64, runner: ubuntu-22.04 }
           - { arch: aarch64, runner: ubuntu-22.04-arm }
-    # The oldest image there is, so the program runs on older distributions (it needs the glibc it was built with).
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: rockylinux:9
+      env:
+        # The image does not set PATH, so the runner thinks it is empty and replaces it with just the
+        # directory a step adds (~/.cargo/bin), after which bash cannot be found.
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: Install system libraries
+        # git for checkout and the cache; systemd-devel has libudev, which serialport links.
+        run: dnf install -y git gcc tar gzip zstd pkgconf-pkg-config systemd-devel
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build -p vt520 --release --locked
+      - name: Check the version
+        run: test "$(./target/release/vt520 --version)" = "VT520 $VERSION"
+      - name: Show the glibc the program needs
+        run: objdump -T target/release/vt520 | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-linux-${{ matrix.arch }}
+          path: target/release/vt520
+          if-no-files-found: error
+
+  linux:
+    needs: [check, linux-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
     runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - name: Install system libraries
-        # serialport links libudev.
+        # cargo-deb runs dpkg-shlibdeps on the program, which needs the libraries it links (libudev).
         run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install the packaging tools
         run: cargo install --locked cargo-deb --version =3.8.0 && cargo install --locked cargo-generate-rpm --version =0.21.1
-      - name: Build
-        run: cargo build -p vt520 --release --locked
-      - name: Check the version
-        run: test "$(./target/release/vt520 --version)" = "VT520 $VERSION"
+      - uses: actions/download-artifact@v8
+        with:
+          name: binary-linux-${{ matrix.arch }}
+          path: target/release
+      - name: Check the program
+        run: |
+          chmod +x target/release/vt520
+          test "$(./target/release/vt520 --version)" = "VT520 $VERSION"
       - name: Build the DEB and the RPM
         run: |
           mkdir dist
