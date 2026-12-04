@@ -39,9 +39,13 @@ Do this after changing anything in `packaging/` or the workflow.
 | Fedora, RHEL, openSUSE (x86_64, aarch64) | `vt520-<version>-1.x86_64.rpm`, `-1.aarch64.rpm` | `cargo generate-rpm` |
 | macOS (Apple silicon and Intel) | `VT520-<version>-macos-universal.dmg` | `packaging/macos/make-dmg.sh` |
 
-Each architecture is built on a runner of that architecture. The Linux packages are built on the oldest
-Ubuntu LTS runner so that they run on older distributions (they need the glibc they were built with). If
-GitHub withdraws that runner image, change `ubuntu-22.04` in the workflow to the oldest one that is left.
+Each architecture is built on a runner of that architecture. The Linux program is built inside a
+`rockylinux:9` container (the `linux-build` job) so that it runs on Red Hat Enterprise Linux 9 and its
+clones: a program needs the glibc it was built with, and Rocky 9 has the oldest (2.34) of the supported
+distributions; Ubuntu 22.04 (2.35) and anything newer run it too. The `linux` job then makes the DEB and the
+RPM from that program on an Ubuntu 22.04 runner (`cargo deb` needs Debian's `dpkg-shlibdeps`, and the install
+tests need Docker, which a container job does not have). Do not build the program on a newer image than
+Rocky 9, or the RPM will no longer install there.
 
 - **Windows.** A per-machine install in `Program Files\VT520` with a Start menu shortcut, and a licence page.
   Installing a newer MSI replaces an older install (`UpgradeCode` in `vt520.wxs` must never change).
