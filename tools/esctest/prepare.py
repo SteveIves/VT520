@@ -75,6 +75,49 @@ def Write(s, sideChannelOk=True):
   _proc.stdin.flush()
 '''
 
+# Progress reporting, added to esctest.py just before RunTest. esctest prints its log only when the
+# run is over; this prints one line per test, on stderr, as soon as the test has run.
+HELPERS = '''import sys as _sys
+import time as _time
+
+_t0 = _time.time()
+_last_error = ""
+
+def _note_error(e):
+  global _last_error
+  lines = str(e).strip().splitlines()
+  _last_error = type(e).__name__ + (": " + lines[0][:300] if lines else "")
+
+def _load_baseline():
+  """The expected failures (tools/esctest/baseline.txt), if VT520_BASELINE names it."""
+  expected = {}
+  path = os.environ.get("VT520_BASELINE")
+  if path:
+    for line in open(path, encoding="utf-8"):
+      line = line.strip()
+      if line and not line.startswith("#"):
+        name, _, category = line.partition(" ")
+        expected[name] = category.strip()
+  return expected
+
+_baseline = _load_baseline()
+
+def _progress(i, n, name, status):
+  global _last_error
+  word = "PASS" if status else ("SKIP" if status is None else "FAIL")
+  note = ""
+  if _baseline:
+    if status is False:
+      note = "  (expected: %s)" % _baseline[name] if name in _baseline else "  ** UNEXPECTED **"
+    elif status and name in _baseline:
+      note = "  (in the baseline, but passes now)"
+  print("[%3d/%d %4ds] %s  %s%s" % (i, n, _time.time() - _t0, word, name, note), file=_sys.stderr, flush=True)
+  if status is False and _last_error:
+    print("             " + _last_error, file=_sys.stderr, flush=True)
+  _last_error = ""
+
+def RunTest(name, method):'''
+
 IO_READ = '''def read(n):
   """Try to read n bytes. Times out if it takes more than the timeout to read any byte."""
   s = ""
@@ -139,6 +182,12 @@ def main():
          '    elif escargs.args.expected_terminal == "vt520":\n'
          '      AssertEQ(params, [64, 20, 1])\n'
          '    elif escargs.args.expected_terminal == "iTerm2":\n      AssertEQ(params[0], 0)')
+    # 6. Progress: one line per test on stderr as it finishes (esctest prints its log only at the end).
+    edit(p("esctest.py"), "def RunTest(name, method):\n", HELPERS + "\n")
+    edit(p("esctest.py"), "    ok = False\n    esclog.LogError(\"*** TEST %s FAILED:\" % name)\n",
+         "    ok = False\n    _note_error(e)\n    esclog.LogError(\"*** TEST %s FAILED:\" % name)\n")
+    edit(p("esctest.py"), "  for name, method in MatchingNamesAndMethods():\n    status = RunTest(name, method)\n",
+         "  items = list(MatchingNamesAndMethods())\n  for i, (name, method) in enumerate(items, 1):\n    status = RunTest(name, method)\n    _progress(i, len(items), name, status)\n")
     print("prepared", out)
 
 
