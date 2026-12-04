@@ -1,7 +1,7 @@
 > **These packages are not signed, and this is a pre-1.0 release.** Windows will warn you
 > about an unknown publisher the first time (see
 > [Installing](https://github.com/SteveIves/VT520#installing) for what you will see and how to
-> continue). There is no macOS package for now: it needs a real Mac to test on. Check the downloads
+> continue). macOS is not currently supported, so there is no macOS package: support is planned for the future, once there is a real Mac to test on. Check the downloads
 > against `SHA256SUMS`.
 
 | Platform | File |

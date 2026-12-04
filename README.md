@@ -37,8 +37,8 @@ Download the package for your system from the
 | Debian, Ubuntu (amd64 or arm64) | `.deb` | `sudo apt install ./vt520-<version>-linux-amd64.deb` |
 | Fedora, RHEL, openSUSE (x86_64 or aarch64) | `.rpm` | `sudo dnf install ./vt520-<version>-linux-x86_64.rpm` |
 
-There is no macOS package for now: it was only ever built on a build server and never tried on a real Mac, so
-it is switched off until it can be tested properly.
+**macOS is not currently supported.** There is no macOS package. It is planned for the future: the program was only
+ever built on a build server and never tried on a real Mac, so macOS is switched off until it can be tested properly.
 
 ### These packages are not signed
 

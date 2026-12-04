@@ -69,7 +69,8 @@ Rocky 9, or the RPM will no longer install there.
 
 ## macOS is switched off
 
-There is no macOS build, test or package in any workflow. The build had only ever been run on a GitHub
+macOS is **not currently supported, and is planned for the future**: there is no macOS build, test or package in
+any workflow. The build had only ever been run on a GitHub
 build server, never on a Mac that a person sat at, so things such as the keyboard handling (`keytap.rs`)
 and the Keychain were unverified, and the hosted macOS runners were often unavailable (a job could wait
 for a runner for a quarter of an hour and be cancelled). It stays off until there is a Mac to test on.
