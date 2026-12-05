@@ -334,17 +334,23 @@ fn spawn_reader<R: Read + Send + 'static>(mut r: R, events: Sender<Event>, mut f
             match r.read(&mut buf) {
                 Ok(0) => {
                     let _ = events.send(Event::Closed("connection closed".into()));
+                    crate::wake::wake();
                     break;
                 }
                 Ok(n) => {
                     let data = filter(&buf[..n]);
-                    if !data.is_empty() && events.send(Event::Data(data)).is_err() {
-                        break;
+                    if !data.is_empty() {
+                        if events.send(Event::Data(data)).is_err() {
+                            break;
+                        }
+                        // The window is told at once, so an echo is drawn as soon as it arrives.
+                        crate::wake::wake();
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(e) => {
                     let _ = events.send(Event::Closed(e.to_string()));
+                    crate::wake::wake();
                     break;
                 }
             }
@@ -392,6 +398,7 @@ fn open_local(target: Target, cols: u16, rows: u16, term_type: &str) -> Result<C
             Ok(s) => format!("process exited ({s:?})"),
             Err(e) => e.to_string(),
         }));
+        crate::wake::wake();
     });
     spawn_reader(reader, etx, |d| d.to_vec());
     let master = Mutex::new(pair.master);

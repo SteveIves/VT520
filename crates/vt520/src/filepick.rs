@@ -19,6 +19,7 @@ pub fn pick_font() -> Receiver<Option<PathBuf>> {
     let owner = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } as isize;
     std::thread::spawn(move || {
         let _ = tx.send(open(owner).ok().flatten());
+        crate::wake::wake();
     });
     rx
 }

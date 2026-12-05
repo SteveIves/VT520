@@ -52,6 +52,9 @@ impl App {
             ui.allocate_ui_with_layout(Vec2::new(WIDTH, available), egui::Layout::top_down(egui::Align::LEFT), |ui| {
                 ui.label(egui::RichText::new("VT520").size(40.0).strong());
                 ui.label(egui::RichText::new(format!("Version {}", crate::VERSION)).size(BODY_SIZE));
+                if !self.renderer.is_empty() {
+                    ui.label(egui::RichText::new(format!("Drawn by {}", self.renderer)).size(LICENSE_SIZE).weak());
+                }
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(8.0);

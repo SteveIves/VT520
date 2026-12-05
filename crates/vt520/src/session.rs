@@ -59,6 +59,8 @@ pub struct Session {
     trace: Option<std::fs::File>,
     /// When the trace began: each line says how long after that it happened.
     trace_t0: Option<std::time::Instant>,
+    /// Something was sent to the host since the last frame was noted in the trace.
+    pub sent_since_frame: bool,
     /// How many lines the view is scrolled back from the screen (0 shows the screen itself).
     scroll_back: usize,
     /// `Terminal::scrolled_total` when the view was last kept in step.
@@ -126,6 +128,7 @@ impl Session {
             size,
             trace: None,
             trace_t0: None,
+            sent_since_frame: false,
             scroll_back: 0,
             seen_total: 0,
         }
@@ -169,6 +172,16 @@ impl Session {
         self.trace_t0 = Some(std::time::Instant::now());
         self.term.set_record_unhandled(self.trace.is_some());
         self.log("#", &format!("session to {}", self.target.label()));
+    }
+
+    /// A line of the trace that is neither traffic nor an ignored sequence (nothing if there is no trace).
+    pub fn note(&self, text: &str) {
+        self.log("#", text);
+    }
+
+    /// Whether a trace is being written.
+    pub fn tracing(&self) -> bool {
+        self.trace.is_some()
     }
 
     fn log(&self, dir: &str, text: &str) {
@@ -393,9 +406,10 @@ impl Session {
         false
     }
 
-    pub fn send(&self, bytes: Vec<u8>) {
+    pub fn send(&mut self, bytes: Vec<u8>) {
         if self.trace.is_some() && !bytes.is_empty() {
             self.log(">", &trace_escape(&bytes));
+            self.sent_since_frame = true;
         }
         if let Some(c) = &self.conn {
             c.send(bytes);

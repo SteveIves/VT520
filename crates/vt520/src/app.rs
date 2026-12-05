@@ -75,6 +75,11 @@ pub struct App {
     profiles_path: PathBuf,
     /// Whether WSL is installed and which distributions it has (found out in the background).
     wsl: crate::wsl::Wsl,
+    /// What draws the window: the graphics adapter, its backend and kind (a CPU one, on a machine with no GPU,
+    /// makes every frame slow). Shown in About and written to the trace.
+    renderer: String,
+    /// When the last frame began, for the trace.
+    last_frame: Option<std::time::Instant>,
     /// What is remembered between runs: the window's place and the profile used last.
     state: State,
     state_path: PathBuf,
@@ -146,6 +151,7 @@ impl App {
     /// `launch_profile` is a profile asked for on the command line (`--profile`), to connect at start-up.
     pub fn new(cc: &eframe::CreationContext<'_>, launch_profile: Option<String>) -> App {
         winkeys::set_context(cc.egui_ctx.clone());
+        crate::wake::set(cc.egui_ctx.clone());
         let cat = Catalogue::load();
         let factory = Settings::factory(&cat);
         let dir = config_dir();
@@ -226,6 +232,11 @@ impl App {
             prefs_path,
             profiles_path,
             wsl: crate::wsl::Wsl::new(),
+            renderer: cc.wgpu_render_state.as_ref().map_or_else(String::new, |r| {
+                let i = r.adapter.get_info();
+                format!("{} ({:?}, {:?})", i.name, i.backend, i.device_type)
+            }),
+            last_frame: None,
             state,
             state_path,
             user_font,
@@ -422,6 +433,7 @@ impl App {
         s.print_file = Some(dir.join("print.txt"));
         if s.prefs.trace {
             s.start_trace(&dir.join("trace.log"));
+            s.note(&format!("version {}, renderer {}", crate::VERSION, if self.renderer.is_empty() { "unknown" } else { &self.renderer }));
         }
         self.sessions.push(s);
         self.active = self.sessions.len() - 1;
@@ -1216,7 +1228,7 @@ impl eframe::App for App {
         self.save_state();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.track_window(&ctx);
         self.track_zoom(&ctx);
@@ -1258,6 +1270,16 @@ impl eframe::App for App {
             self.active = self.active.min(self.sessions.len().saturating_sub(1));
         }
         self.handle_input(&ctx);
+        // In the trace, a frame that sent keys says how long since the one before and what that one cost to prepare and
+        // draw (not counting any wait for vsync): where the time goes between a key and its echo.
+        let now = std::time::Instant::now();
+        let gap = self.last_frame.replace(now).map(|t| now.duration_since(t));
+        for s in &mut self.sessions {
+            if s.tracing() && std::mem::take(&mut s.sent_since_frame) {
+                let ms = |d: Option<f32>| d.map_or_else(|| "?".to_string(), |v| format!("{:.1}", v * 1000.0));
+                s.note(&format!("frame: {} ms since the last, the last one took {} ms", ms(gap.map(|g| g.as_secs_f32())), ms(frame.info().cpu_usage)));
+            }
+        }
 
         // The strip sits directly on the screen, so the selected tab can merge into it.
         let strip = egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 0 });
@@ -1420,6 +1442,11 @@ impl eframe::App for App {
         self.confirm_window(&ctx);
         self.options_window(&ctx);
         self.zoom_note(&ctx);
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        // Host output, key hooks, background lookups and other launches wake the window themselves (see `wake`),
+        // so nothing needs polling. What is left for a timer is the blink, which changes every half second, and
+        // a slow safety net. Redrawing every 50 ms as this once did kept a slow machine busy with frames
+        // that showed nothing new, and the time it spent on them was time keys and echoes waited.
+        let into_blink = ctx.input(|i| i.time) % 0.5;
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((0.5 - into_blink).clamp(0.02, 0.25)));
     }
 }

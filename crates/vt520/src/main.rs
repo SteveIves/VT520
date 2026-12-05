@@ -26,6 +26,7 @@ mod state;
 mod tabs;
 mod telnet;
 mod transport;
+mod wake;
 mod winkeys;
 mod wsl;
 
@@ -111,6 +112,35 @@ fn profile_argument(args: impl IntoIterator<Item = String>) -> Option<String> {
     None
 }
 
+/// How frames reach the screen. eframe's own choice is vsync with two frames queued ahead, which suits an
+/// animation and costs a terminal one or two refresh intervals on every typed character (more where
+/// the frames are drawn by the CPU, as on a machine with no GPU). Here one frame at most is queued and
+/// vsync is off, falling back to vsync where the system cannot do without it. Frames are only drawn when
+/// there is something new to show, so nothing runs flat out while the window is idle. Set `VT520_VSYNC=1`
+/// to go back to waiting for vsync.
+fn present_config() -> eframe::SurfaceConfig {
+    let vsync = std::env::var("VT520_VSYNC").is_ok_and(|v| !matches!(v.trim(), "" | "0"));
+    eframe::SurfaceConfig {
+        present_mode: if vsync { eframe::wgpu::PresentMode::AutoVsync } else { eframe::wgpu::PresentMode::AutoNoVsync },
+        desired_maximum_frame_latency: Some(1),
+    }
+}
+
+/// Draw with the graphics adapter whose name contains `wanted` (any case), as `VT520_ADAPTER` asks, instead of the one
+/// the system prefers. Another adapter is used if none matches. The About view says which one is in use.
+fn adapter_named(wanted: String) -> eframe::egui_wgpu::WgpuSetup {
+    use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
+    let pick = std::sync::Arc::new(move |adapters: &[eframe::wgpu::Adapter], _: Option<&eframe::wgpu::Surface<'_>>| {
+        adapters
+            .iter()
+            .find(|a| a.get_info().name.to_lowercase().contains(&wanted))
+            .or_else(|| adapters.first())
+            .cloned()
+            .ok_or_else(|| "no graphics adapter found".to_string())
+    });
+    WgpuSetup::CreateNew(WgpuSetupCreateNew { native_adapter_selector: Some(pick), ..WgpuSetupCreateNew::without_display_handle() })
+}
+
 fn main() -> eframe::Result {
     #[cfg(windows)]
     use_parent_console();
@@ -142,6 +172,10 @@ fn main() -> eframe::Result {
     }
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    options.wgpu_options.surface = present_config();
+    if let Some(wanted) = std::env::var("VT520_ADAPTER").ok().map(|v| v.trim().to_lowercase()).filter(|v| !v.is_empty()) {
+        options.wgpu_options.wgpu_setup = adapter_named(wanted);
+    }
     // Num Lock, the keypad's top row and Alt+F3..F10 never reach egui; take them from the message loop.
     #[cfg(windows)]
     {
