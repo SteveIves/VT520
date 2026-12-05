@@ -149,9 +149,11 @@ impl Drop for App {
 
 impl App {
     /// `launch_profile` is a profile asked for on the command line (`--profile`), to connect at start-up.
-    pub fn new(cc: &eframe::CreationContext<'_>, launch_profile: Option<String>) -> App {
-        winkeys::set_context(cc.egui_ctx.clone());
-        crate::wake::set(cc.egui_ctx.clone());
+    ///
+    /// `renderer` says what draws the window, for the About view and the trace.
+    pub fn new(ctx: &egui::Context, renderer: String, launch_profile: Option<String>) -> App {
+        winkeys::set_context(ctx.clone());
+        crate::wake::set(ctx.clone());
         let cat = Catalogue::load();
         let factory = Settings::factory(&cat);
         let dir = config_dir();
@@ -205,7 +207,7 @@ impl App {
         let state = State::load(&state_path);
         let start_view = if state.show_profile_list { View::Profiles } else { View::Terminal };
         let requests = state.single_instance.then(|| {
-            let ctx = cc.egui_ctx.clone();
+            let ctx = ctx.clone();
             single_instance::listen(&dir, move || ctx.request_repaint())
         }).flatten();
         let last_profile = state.last_profile.filter(|&id| lib.profile(id).is_some());
@@ -213,16 +215,16 @@ impl App {
         let wanted = wanted_characters();
         let ttf = load_ttf(&lib.default_prefs.font_file).0;
         let atlas = match (&user_font, &ttf) {
-            (Some(f), None) => Atlas::new(&cc.egui_ctx, f),
-            _ => Atlas::new(&cc.egui_ctx, &builtin_font(ttf.as_deref(), DEFAULT_CELL, &wanted)),
+            (Some(f), None) => Atlas::new(ctx, f),
+            _ => Atlas::new(ctx, &builtin_font(ttf.as_deref(), DEFAULT_CELL, &wanted)),
         };
         let loaded_font_file = lib.default_prefs.font_file.clone();
         // Without a choice of their own the app follows the system's light or dark setting.
         if let Some(light) = state.light_mode {
-            cc.egui_ctx.set_theme(theme_of(light));
+            ctx.set_theme(theme_of(light));
         }
         if let Some(zoom) = state.saved_zoom() {
-            cc.egui_ctx.set_zoom_factor(zoom);
+            ctx.set_zoom_factor(zoom);
         }
         App {
             cat,
@@ -232,10 +234,7 @@ impl App {
             prefs_path,
             profiles_path,
             wsl: crate::wsl::Wsl::new(),
-            renderer: cc.wgpu_render_state.as_ref().map_or_else(String::new, |r| {
-                let i = r.adapter.get_info();
-                format!("{} ({:?}, {:?})", i.name, i.backend, i.device_type)
-            }),
+            renderer,
             last_frame: None,
             state,
             state_path,
@@ -1224,11 +1223,24 @@ fn pending_panel(ui: &mut egui::Ui, p: &mut Pending, offer: Option<bool>) -> Opt
 
 impl eframe::App for App {
     fn on_exit(&mut self) {
+        self.shutdown();
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.run_frame(ui, frame.info().cpu_usage);
+    }
+}
+
+impl App {
+    /// The window is closing.
+    pub fn shutdown(&mut self) {
         winkeys::set_active(false);
         self.save_state();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    /// One frame. `cost` is what the last one took to prepare and draw, in seconds, if the window loop knows (for the
+    /// trace).
+    pub fn run_frame(&mut self, ui: &mut egui::Ui, cost: Option<f32>) {
         let ctx = ui.ctx().clone();
         self.track_window(&ctx);
         self.track_zoom(&ctx);
@@ -1270,14 +1282,14 @@ impl eframe::App for App {
             self.active = self.active.min(self.sessions.len().saturating_sub(1));
         }
         self.handle_input(&ctx);
-        // In the trace, a frame that sent keys says how long since the one before and what that one cost to prepare and
+        // In the trace, a frame that sent keys or took in data says how long since the one before and what that one cost to prepare and
         // draw (not counting any wait for vsync): where the time goes between a key and its echo.
         let now = std::time::Instant::now();
         let gap = self.last_frame.replace(now).map(|t| now.duration_since(t));
         for s in &mut self.sessions {
-            if s.tracing() && std::mem::take(&mut s.sent_since_frame) {
+            if s.tracing() && std::mem::take(&mut s.busy_since_frame) {
                 let ms = |d: Option<f32>| d.map_or_else(|| "?".to_string(), |v| format!("{:.1}", v * 1000.0));
-                s.note(&format!("frame: {} ms since the last, the last one took {} ms", ms(gap.map(|g| g.as_secs_f32())), ms(frame.info().cpu_usage)));
+                s.note(&format!("frame: {} ms since the last, the last one took {} ms", ms(gap.map(|g| g.as_secs_f32())), ms(cost)));
             }
         }
 

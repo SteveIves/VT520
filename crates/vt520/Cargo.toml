@@ -18,6 +18,13 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 vt520-core = { path = "../vt520-core" }
 vt520-keyboard = { path = "../vt520-keyboard" }
 vt520-setup = { path = "../vt520-setup" }
+vt520-softrender = { path = "../vt520-softrender" }
+# The window loop for machines with no GPU (src/softwin.rs): the same window library and input handling as
+# eframe, with the CPU renderer and softbuffer, which presents through GDI.
+egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links"] }
+softbuffer = "0.4"
+bytemuck = "1"
+pollster = "1"
 russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "net", "sync", "io-util"] }
 keyring = "4.2.0"

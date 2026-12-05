@@ -1,0 +1,23 @@
+[package]
+name = "vt520-softrender"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "A CPU renderer for egui that redraws only what changed, for machines with no GPU. Vendored from egui_software_backend 0.0.3 (David Griffin, MIT OR Apache-2.0) and ported to the egui version this app uses."
+
+[dependencies]
+egui = { version = "0.38", default-features = false }
+ahash = "0.8"
+constify = "0.0.1"
+strength_reduce = "0.2.4"
+
+# The original's optional parts are not vendored: its window loop, raster statistics, test renders, logging and
+# rayon. The names stay so that the code gated on them still reads as it did (and is left out).
+[features]
+default = ["std"]
+std = []
+winit = []
+raster_stats = []
+test_render = []
+rayon = []
+log = []

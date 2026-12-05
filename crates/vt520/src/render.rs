@@ -181,7 +181,6 @@ pub fn paint_screen(painter: &egui::Painter, origin: Pos2, atlas: &Atlas, term: 
     let (cw, ch) = (atlas.cell_w as f32 * opt.scale, atlas.cell_h as f32 * opt.scale);
     let screen_rev = term.reverse_screen();
     let (crow, ccol) = term.cursor();
-    let mut mesh = Mesh::with_texture(atlas.texture.id());
     let rows = term.rows();
     let cols = term.cols();
     painter.rect_filled(
@@ -189,13 +188,17 @@ pub fn paint_screen(painter: &egui::Painter, origin: Pos2, atlas: &Atlas, term: 
         0.0,
         opt.colors.background,
     );
-    let mut fills: Vec<(Rect, Color32)> = Vec::new();
-    // Cell backgrounds are painted first, so underlines and soft-font pixels land on top of them.
-    let mut backgrounds: Vec<(Rect, Color32)> = Vec::new();
     // The line number at the top of the view; the scroll-back is above the screen's first line.
     let top = term.scrolled_total() - opt.view_offset.min(term.history_len());
     let at_screen = top == term.scrolled_total();
     for row in 0..rows {
+        // Each row is painted on its own, with its own clip rectangle, so that it is a primitive of its own. The CPU
+        // renderer keeps what it has drawn for each primitive and redraws only those that changed: a character typed
+        // redraws one row, not the whole screen. (The rows do not overlap, so the order among them does not matter.)
+        let mut mesh = Mesh::with_texture(atlas.texture.id());
+        let mut fills: Vec<(Rect, Color32)> = Vec::new();
+        // Cell backgrounds are painted first, so underlines and soft-font pixels land on top of them.
+        let mut backgrounds: Vec<(Rect, Color32)> = Vec::new();
         let line = top + row;
         let la = term.line_attr_at_line(line);
         let wide = if la.is_double() { 2.0 } else { 1.0 };
@@ -255,14 +258,16 @@ pub fn paint_screen(painter: &egui::Painter, origin: Pos2, atlas: &Atlas, term: 
             }
         }
         backgrounds.extend(run.take());
+        let band = Rect::from_min_size(Pos2::new(origin.x, origin.y + row as f32 * ch), Vec2::new(cols as f32 * cw, ch));
+        let row_painter = painter.with_clip_rect(band.intersect(painter.clip_rect()));
+        for (r, c) in backgrounds {
+            row_painter.rect_filled(r, 0.0, c);
+        }
+        for (r, c) in fills {
+            row_painter.rect_filled(r, 0.0, c);
+        }
+        row_painter.add(egui::Shape::mesh(mesh));
     }
-    for (r, c) in backgrounds {
-        painter.rect_filled(r, 0.0, c);
-    }
-    for (r, c) in fills {
-        painter.rect_filled(r, 0.0, c);
-    }
-    painter.add(egui::Shape::mesh(mesh));
     missing.sort_unstable();
     missing.dedup();
     missing
