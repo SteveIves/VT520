@@ -20,6 +20,7 @@ mod selection;
 mod session;
 mod settings_ui;
 mod single_instance;
+mod softwin;
 mod ssh;
 mod ssh_config;
 mod state;
@@ -141,6 +142,26 @@ fn adapter_named(wanted: String) -> eframe::egui_wgpu::WgpuSetup {
     WgpuSetup::CreateNew(WgpuSetupCreateNew { native_adapter_selector: Some(pick), ..WgpuSetupCreateNew::without_display_handle() })
 }
 
+/// Whether to draw with the CPU renderer and its own window loop (`softwin.rs`) instead of eframe's GPU one.
+/// `VT520_RENDERER=software` or `gpu` decides it; otherwise it is the CPU one when the system has no graphics adapter
+/// but a software stand-in such as Microsoft Basic Render Driver, which is what a virtual machine has. (On other
+/// systems than Windows it is only used when asked for.)
+fn use_software_renderer() -> bool {
+    match std::env::var("VT520_RENDERER").unwrap_or_default().trim().to_lowercase().as_str() {
+        "software" | "cpu" => return true,
+        "gpu" | "wgpu" => return false,
+        _ => {}
+    }
+    if !cfg!(windows) {
+        return false;
+    }
+    use eframe::wgpu;
+    let backends = wgpu::Backends::PRIMARY;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+    let adapters = pollster::block_on(instance.enumerate_adapters(backends));
+    !adapters.is_empty() && adapters.iter().all(|a| a.get_info().device_type == wgpu::DeviceType::Cpu)
+}
+
 fn main() -> eframe::Result {
     #[cfg(windows)]
     use_parent_console();
@@ -170,6 +191,11 @@ fn main() -> eframe::Result {
             viewport = viewport.with_maximized(true);
         }
     }
+    // With no graphics hardware the window is drawn by the CPU, a frame at a time, which is far too slow for typing:
+    // the app then runs in a window loop of its own that redraws only what changed.
+    if use_software_renderer() {
+        return softwin::run(launch_profile, viewport).map_err(eframe::Error::AppCreation);
+    }
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions { viewport, ..Default::default() };
     options.wgpu_options.surface = present_config();
@@ -181,7 +207,13 @@ fn main() -> eframe::Result {
     {
         options.event_loop_builder = Some(Box::new(|b| winkeys::install(b)));
     }
-    let creator: eframe::AppCreator<'_> = Box::new(move |cc| Ok(Box::new(app::App::new(cc, launch_profile))));
+    let creator: eframe::AppCreator<'_> = Box::new(move |cc| {
+        let renderer = cc.wgpu_render_state.as_ref().map_or_else(String::new, |r| {
+            let i = r.adapter.get_info();
+            format!("{} ({:?}, {:?})", i.name, i.backend, i.device_type)
+        });
+        Ok(Box::new(app::App::new(&cc.egui_ctx, renderer, launch_profile)))
+    });
     // Elsewhere there is no message hook, so the app runs on our own event loop with a key tap on it.
     #[cfg(not(windows))]
     {

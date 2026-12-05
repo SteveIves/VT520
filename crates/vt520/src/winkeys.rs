@@ -101,7 +101,7 @@ pub(crate) mod win {
     static TOGGLE_PENDING: AtomicBool = AtomicBool::new(false);
 
     /// Put the hook on the event loop.
-    pub fn install(builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>) {
+    pub fn install<T: 'static>(builder: &mut winit::event_loop::EventLoopBuilder<T>) {
         builder.with_msg_hook(|msg| {
             // SAFETY: winit passes a pointer to the MSG it has just retrieved.
             let msg = unsafe { &*(msg as *const MSG) };

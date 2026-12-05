@@ -59,8 +59,8 @@ pub struct Session {
     trace: Option<std::fs::File>,
     /// When the trace began: each line says how long after that it happened.
     trace_t0: Option<std::time::Instant>,
-    /// Something was sent to the host since the last frame was noted in the trace.
-    pub sent_since_frame: bool,
+    /// Keys were sent, or data arrived, since the last frame was noted in the trace.
+    pub busy_since_frame: bool,
     /// How many lines the view is scrolled back from the screen (0 shows the screen itself).
     scroll_back: usize,
     /// `Terminal::scrolled_total` when the view was last kept in step.
@@ -128,7 +128,7 @@ impl Session {
             size,
             trace: None,
             trace_t0: None,
-            sent_since_frame: false,
+            busy_since_frame: false,
             scroll_back: 0,
             seen_total: 0,
         }
@@ -241,6 +241,7 @@ impl Session {
                     Event::Data(d) => {
                         if self.trace.is_some() {
                             self.log("<", &trace_escape(&d));
+                            self.busy_since_frame = true;
                         }
                         if self.hold {
                             self.held.extend(d);
@@ -409,7 +410,7 @@ impl Session {
     pub fn send(&mut self, bytes: Vec<u8>) {
         if self.trace.is_some() && !bytes.is_empty() {
             self.log(">", &trace_escape(&bytes));
-            self.sent_since_frame = true;
+            self.busy_since_frame = true;
         }
         if let Some(c) = &self.conn {
             c.send(bytes);

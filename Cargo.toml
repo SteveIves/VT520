@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/vt520-core", "crates/vt520-keyboard", "crates/vt520-setup", "crates/vt520", "crates/vt520-testhost"]
+members = ["crates/vt520-core", "crates/vt520-softrender", "crates/vt520-keyboard", "crates/vt520-setup", "crates/vt520", "crates/vt520-testhost"]
 
 [workspace.package]
 # Major and minor version numbers are changed by hand here; the build number is counted by
