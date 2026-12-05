@@ -126,6 +126,21 @@ fn present_config() -> eframe::SurfaceConfig {
     }
 }
 
+/// Draw with the graphics adapter whose name contains `wanted` (any case), as `VT520_ADAPTER` asks, instead of the one
+/// the system prefers. Another adapter is used if none matches. The About view says which one is in use.
+fn adapter_named(wanted: String) -> eframe::egui_wgpu::WgpuSetup {
+    use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
+    let pick = std::sync::Arc::new(move |adapters: &[eframe::wgpu::Adapter], _: Option<&eframe::wgpu::Surface<'_>>| {
+        adapters
+            .iter()
+            .find(|a| a.get_info().name.to_lowercase().contains(&wanted))
+            .or_else(|| adapters.first())
+            .cloned()
+            .ok_or_else(|| "no graphics adapter found".to_string())
+    });
+    WgpuSetup::CreateNew(WgpuSetupCreateNew { native_adapter_selector: Some(pick), ..WgpuSetupCreateNew::without_display_handle() })
+}
+
 fn main() -> eframe::Result {
     #[cfg(windows)]
     use_parent_console();
@@ -158,6 +173,9 @@ fn main() -> eframe::Result {
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions { viewport, ..Default::default() };
     options.wgpu_options.surface = present_config();
+    if let Some(wanted) = std::env::var("VT520_ADAPTER").ok().map(|v| v.trim().to_lowercase()).filter(|v| !v.is_empty()) {
+        options.wgpu_options.wgpu_setup = adapter_named(wanted);
+    }
     // Num Lock, the keypad's top row and Alt+F3..F10 never reach egui; take them from the message loop.
     #[cfg(windows)]
     {
