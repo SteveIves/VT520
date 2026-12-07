@@ -1,0 +1,51 @@
+name: Report a problem
+description: Something does not work, or does not behave like a VT520.
+labels: [bug]
+type: Bug
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect to see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      description: The steps, or the host and program you were running (a screenshot helps with display problems).
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in the About view (the (i) button at the right end of the tab strip).
+      placeholder: "0.9.57"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection type
+      options:
+        - SSH
+        - Telnet
+        - Serial
+        - Local shell
+        - WSL
+        - Not connected, or not applicable
+    validations:
+      required: false

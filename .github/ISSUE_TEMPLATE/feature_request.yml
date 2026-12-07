@@ -1,0 +1,19 @@
+name: Request a feature
+description: Suggest something the emulator could do, or do better.
+labels: [enhancement]
+type: Feature
+body:
+  - type: textarea
+    id: wanted
+    attributes:
+      label: What would you like?
+      description: Describe what you want to be able to do, and why it would help.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything you do instead today?
+      description: A workaround, or another program that does it.
+    validations:
+      required: false
