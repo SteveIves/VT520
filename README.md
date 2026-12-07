@@ -3,8 +3,7 @@
 A software emulation of the DEC VT520 terminal, written in Rust: a tabbed desktop application that
 behaves like a VT520 in VT mode, driven from a PC keyboard, and connects to modern hosts as well as old ones.
 
-**This application is a work in progress.** It has not reached 1.0 yet. Feel free to give it a try, and
-[report any problem you find](https://github.com/SteveIves/VT520/issues).
+Give it a try, and [report any problem you find](https://github.com/SteveIves/VT520/issues).
 
 ## Documentation
 
