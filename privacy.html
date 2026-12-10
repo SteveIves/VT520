@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VT520 Emulator: Privacy policy</title>
+<meta name="description" content="What the VT520 Emulator does and does not do with your information.">
+<link rel="icon" type="image/png" href="images/icon.png">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --soft: #f6f8fa;
+    --link: #0969da; --accent: #0b6e99; --note-bg: #ddf4ff; --note-line: #54aeff;
+    --warn-bg: #fff8c5; --warn-line: #d4a72c; --code-bg: #eff1f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --soft: #151b23;
+      --link: #4493f8; --accent: #4fb3dd; --note-bg: #102a43; --note-line: #1f6feb;
+      --warn-bg: #3a2f0b; --warn-line: #9e6a03; --code-bg: #1c2128;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+  a { color: var(--link); }
+  h1, h2, h3 { line-height: 1.25; }
+  h1 { font-size: 2.1rem; margin: 0; }
+  h2 { font-size: 1.55rem; margin: 3rem 0 .75rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1.2rem; margin: 2rem 0 .5rem; }
+  h4 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+  header { display: flex; align-items: center; gap: 1rem; margin-bottom: .5rem; }
+  header img { width: 64px; height: 64px; }
+  header p { margin: 0; color: var(--muted); }
+  code, kbd { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: .9em; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  kbd { background: var(--soft); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: .05em .4em; white-space: nowrap; }
+  pre { background: var(--code-bg); padding: .75rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .95rem; }
+  th, td { border: 1px solid var(--line); padding: .45rem .7rem; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  figure { margin: 1.25rem 0; }
+  figure img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: .4rem; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .pair figure { margin: 1.25rem 0 0; }
+  @media (max-width: 40rem) { .pair { grid-template-columns: 1fr; } }
+  .note, .warn { padding: .75rem 1rem; border-left: 4px solid var(--note-line); background: var(--note-bg); border-radius: 0 6px 6px 0; margin: 1.25rem 0; }
+  .warn { border-left-color: var(--warn-line); background: var(--warn-bg); }
+  .note > :first-child, .warn > :first-child { margin-top: 0; }
+  .note > :last-child, .warn > :last-child { margin-bottom: 0; }
+  nav.toc { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.5rem; margin: 1.5rem 0; }
+  nav.toc h2 { font-size: 1.1rem; margin: 0 0 .5rem; padding: 0; border: 0; }
+  nav.toc ol { margin: 0; padding-left: 1.3rem; columns: 2; column-gap: 2.5rem; }
+  nav.toc li { break-inside: avoid; }
+  nav.toc ol ol { columns: 1; font-size: .93rem; margin-bottom: .25rem; }
+  @media (max-width: 40rem) { nav.toc ol { columns: 1; } }
+  .top { font-size: .85rem; float: right; font-weight: normal; }
+  footer { margin-top: 4rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <img src="images/icon.png" alt="">
+  <div>
+    <h1>Privacy policy</h1>
+    <p>VT520 Emulator</p>
+  </div>
+</header>
+
+<p><em>Last updated: 5 December 2026.</em></p>
+<p><strong>VT520 Emulator does not collect any information about you or your use of it.</strong> It has no accounts,
+no analytics, no telemetry and no crash reporting. Nothing about you or your use of it is sent to the
+author, to GitHub, or to anyone else. The one thing it does by itself is to ask GitHub whether there is a newer
+version, as described below, and that can be switched off.</p>
+<p><strong>If that ever changed, we would not pass on or sell any information to any third party.</strong> Any change that
+collected information would be announced in the release notes and in this document, and would be a choice
+the user makes, not something switched on for them. (The update check is on by default, but it
+collects nothing: see below.)</p>
+<h2>What the program connects to</h2>
+<p>VT520 makes network connections only to the hosts you set up in a profile (SSH, Telnet), and, unless you turn it off, to GitHub
+to look for a new version (below). It talks to the serial ports, local shells and WSL distributions you choose. What you type and what the host sends goes
+between your computer and that host, and nowhere else. The program has no server of its own. Those hosts
+have their own privacy practices, which this policy does not cover.</p>
+<p><strong>Update check.</strong> Unless you turn off <strong>Check for updates</strong> in the Program options, VT520 asks GitHub, about once a day
+and when it starts, for the list of releases of this project (a request for
+<code>https://api.github.com/repos/SteveIves/VT520/releases</code>). Like any web request, it reaches GitHub with your internet address,
+and it says it is "VT520" and which version, in the <code>User-Agent</code> header. That is all it sends: no
+identifier, no profile, no host names, nothing from your settings. GitHub has its own privacy practices, which this policy does not cover.
+If there is a newer release, VT520 shows a button, and downloads the installer (from github.com, which hands the download to its own file
+servers) only after you press <strong>Update</strong>. The check is on by default. This is a change from earlier versions, which never contacted GitHub on their own.</p>
+<p>The About view and the user guide have links (documentation, "Report a problem", "Request a feature", the
+GitHub repository). They open in your web browser only when you click one, and nothing is sent until you
+do. The links to report a problem or request a feature open a blank GitHub issue form in your browser; what
+you put in an issue is up to you, and is then governed by GitHub's policies.</p>
+<h2>What is stored on your computer</h2>
+<p>Everything the program remembers stays on your computer, in the folder <code>%APPDATA%\SteveIves\vt520</code> on
+Windows and <code>~/.config/SteveIves/vt520</code> on Linux and macOS:</p>
+<ul>
+<li>your profiles, Set-Up values, Preferences, window position and size, light or dark choice, and the
+  profiles you used most recently (<code>profiles.json</code>, <code>default-settings.json</code>, <code>default-preferences.json</code>,
+  <code>state.json</code>);</li>
+<li>on Windows, the recently used profiles are also given to the taskbar's Jump List, which Windows keeps;</li>
+<li>what the update check found and the version you chose to skip (<code>update.json</code>, with <code>update.lock</code> and <code>update-result.txt</code>
+  while a check or an update is under way); an installer you chose to download is kept in the system's temporary folder
+  (<code>%TEMP%\vt520-update</code>) until it has been run, and removed a day later at the latest;</li>
+<li>text sent to the VT520's printer, in <code>print.txt</code>, and, only if you turn on the trace option in
+  Preferences, a log of everything sent and received (<code>trace.log</code>). A trace can contain what you typed,
+  including passwords, so it is off by default and you should delete it when you have finished with it;</li>
+<li>SSH host keys, which are added to the <code>known_hosts</code> file in your <code>.ssh</code> folder, as OpenSSH does. The
+  program also reads your OpenSSH <code>config</code> file and the private keys you point it to, to make connections
+  you asked for.</li>
+</ul>
+<p>An SSH password is remembered <strong>only if you choose to</strong> (the question after a login). It is kept in the
+system's credential store (Windows Credential Manager, the macOS Keychain, or the Secret Service on Linux),
+never in the program's files. Deleting the profile deletes its remembered password, and you can also remove it
+in the credential store yourself.</p>
+<p>None of this is read by anything else. To remove it, uninstall the program and delete the folder above
+(uninstalling leaves it behind so that a later install finds your settings).</p>
+<h2>Changes to this policy</h2>
+<p>Changes are made in this file and can be seen in the repository's history at
+<a href="https://github.com/SteveIves/VT520/commits/master/PRIVACY.md">https://github.com/SteveIves/VT520/commits/master/PRIVACY.md</a>.</p>
+<h2>Questions</h2>
+<p>Open an issue at <a href="https://github.com/SteveIves/VT520/issues">https://github.com/SteveIves/VT520/issues</a>.</p>
+
+<footer>
+  <p><a href="./">Back to the user guide</a></p>
+</footer>
+
+</main>
+</body>
+</html>

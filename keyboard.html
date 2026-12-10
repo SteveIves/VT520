@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VT520 Emulator: Keyboard</title>
+<meta name="description" content="Notes on how the VT520 Emulator&#x27;s keyboard works and what limits it.">
+<link rel="icon" type="image/png" href="images/icon.png">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --soft: #f6f8fa;
+    --link: #0969da; --accent: #0b6e99; --note-bg: #ddf4ff; --note-line: #54aeff;
+    --warn-bg: #fff8c5; --warn-line: #d4a72c; --code-bg: #eff1f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --soft: #151b23;
+      --link: #4493f8; --accent: #4fb3dd; --note-bg: #102a43; --note-line: #1f6feb;
+      --warn-bg: #3a2f0b; --warn-line: #9e6a03; --code-bg: #1c2128;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+  a { color: var(--link); }
+  h1, h2, h3 { line-height: 1.25; }
+  h1 { font-size: 2.1rem; margin: 0; }
+  h2 { font-size: 1.55rem; margin: 3rem 0 .75rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1.2rem; margin: 2rem 0 .5rem; }
+  h4 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+  header { display: flex; align-items: center; gap: 1rem; margin-bottom: .5rem; }
+  header img { width: 64px; height: 64px; }
+  header p { margin: 0; color: var(--muted); }
+  code, kbd { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: .9em; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  kbd { background: var(--soft); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: .05em .4em; white-space: nowrap; }
+  pre { background: var(--code-bg); padding: .75rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .95rem; }
+  th, td { border: 1px solid var(--line); padding: .45rem .7rem; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  figure { margin: 1.25rem 0; }
+  figure img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: .4rem; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .pair figure { margin: 1.25rem 0 0; }
+  @media (max-width: 40rem) { .pair { grid-template-columns: 1fr; } }
+  .note, .warn { padding: .75rem 1rem; border-left: 4px solid var(--note-line); background: var(--note-bg); border-radius: 0 6px 6px 0; margin: 1.25rem 0; }
+  .warn { border-left-color: var(--warn-line); background: var(--warn-bg); }
+  .note > :first-child, .warn > :first-child { margin-top: 0; }
+  .note > :last-child, .warn > :last-child { margin-bottom: 0; }
+  nav.toc { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.5rem; margin: 1.5rem 0; }
+  nav.toc h2 { font-size: 1.1rem; margin: 0 0 .5rem; padding: 0; border: 0; }
+  nav.toc ol { margin: 0; padding-left: 1.3rem; columns: 2; column-gap: 2.5rem; }
+  nav.toc li { break-inside: avoid; }
+  nav.toc ol ol { columns: 1; font-size: .93rem; margin-bottom: .25rem; }
+  @media (max-width: 40rem) { nav.toc ol { columns: 1; } }
+  .top { font-size: .85rem; float: right; font-weight: normal; }
+  footer { margin-top: 4rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <img src="images/icon.png" alt="">
+  <div>
+    <h1>Keyboard</h1>
+    <p>VT520 Emulator</p>
+  </div>
+</header>
+
+<p>The <code>vt520-keyboard</code> crate turns key events into host bytes (manual chapter 8: key stations, Ctrl
+table 8-12, keypad tables 8-4/8-5, DECCKM/DECBKM/LNM/KAM, VT and IBM PC styles). Programmed keys
+(DECUDK, DECPFK) take priority over the defaults. <code>vt520/src/input.rs</code> maps egui events to it.</p>
+<h2>What the app sends</h2>
+<ul>
+<li>Typed characters come from egui <code>Text</code> events, so Shift, AltGr and dead keys are the OS's.</li>
+<li>Named keys and Ctrl combinations come from <code>Key</code> events.</li>
+<li><strong>Extend</strong> (Caps Lock held, manual 8.6.4) is <strong>Ctrl+Shift on a function key</strong>.</li>
+<li><strong>The editing keys are the VT ones, in both keyboard styles:</strong> Home is Find (<code>CSI 1~</code>), Insert is
+  Insert Here (<code>CSI 2~</code>), Delete is Remove (<code>CSI 3~</code>), End is Select (<code>CSI 4~</code>), Page Up is Prev
+  Screen (<code>CSI 5~</code>), Page Down is Next Screen (<code>CSI 6~</code>). Manual Table 8-3 has the IBM PC style send
+  DEL for Delete and <code>CSI H</code> for Home; the project deliberately does not. Ctrl+Delete is still CAN.</li>
+<li><strong>Escape sends ESC</strong>, as on any PC terminal, so vi and readline's Meta prefix work. (It used to stand in for the
+  VT DO key, F16, <code>CSI 29~</code>; vi read that as ESC followed by <code>9~</code>, which toggles the case of nine characters.) A DECPFK
+  definition of the Escape key (station 110) beats that. A disconnected tab and the password prompts still take Escape
+  themselves, before it reaches the keyboard mapping. The PC keyboard has no DO key; a DECUDK definition of F16 is
+  sent by the F16 key (Alt+F6).</li>
+<li><strong>Ctrl+Insert and Shift+Delete</strong> send Insert Here and Remove with the modifier (<code>CSI 2;5~</code>,
+  <code>CSI 3;2~</code>). On Windows the message hook takes them, so nothing mistakes them for copy and cut. They are
+  not available as special keys. (Ctrl+C and Ctrl+X send their control characters; copying is done by
+  selecting text with the mouse, and a terminal has no cut.)</li>
+<li><strong>F13 to F20</strong> are <strong>Alt+F3 to Alt+F10</strong> (Ctrl+Shift+F1 to F10 reach F11 to F20 too). Alt on F1, F2,
+  F11 and F12 is an ordinary modifier. Shift and Ctrl are kept, so Shift+Alt+F3 is Shift+F13.</li>
+<li><strong>PF1 to PF4</strong> are whatever keys the profile's <strong>Special keys</strong> give to <em>Send PF1</em> to <em>Send PF4</em> (<code>keys::Op::Pf1..Pf4</code>; per profile, and in
+  the defaults new profiles start from). They start as the keypad's top row, **Keypad NumLock, Keypad /, Keypad <strong>, Keypad *-</strong>, in every keypad mode and both keyboard styles, and can be any other
+  key sequence (F1, Shift+F1, ...). They send <code>SS3 P/Q/R/S</code> (VT52 mode: <code>ESC P/Q/R/S</code>), and DECPFK can reprogram them (stations 90, 95, 100, 105).
+  The top row's keys are not keys egui can see, so a <code>keys::Chord</code> can name one (<code>Chord::pad</code>), with Ctrl, Alt and Shift in any combination (Ctrl+Num Lock is Pause on many keyboards, so cannot be told apart). While the Special keys pop-up waits for a key sequence the hooks take the top row
+  (<code>winkeys::set_capturing</code>) and hand the presses to the pop-up (<code>Capture::pads</code>). Otherwise <code>winkeys::set_num_lock_bound</code> tells the hook which Num Lock combinations the shown profile binds,
+  and only those are taken (a Num Lock that is not bound toggles as usual); <code>/</code>, <code>*</code> and <code>-</code> are taken while a terminal has the keyboard. <code>Bindings::pad_to_pf</code> turns a hooked press into
+  the PF key it is bound to; a top row key that is bound to nothing stays a keypad key, which the keyboard sends by mode (<code>/ * -</code> in numeric mode, PF2 to PF4 in application keypad mode); an unbound Num Lock is simply Num Lock (the hook passes it on untouched). Console mode uses the same profile mapping. PF keys asked for by name (<code>Key::Pf</code>, the console's Ctrl+] then 1 to 4) send PF in every mode.
+  While a connected terminal has the keyboard the app keeps the real Num Lock on,
+  so the keypad is numeric, and puts it back as it found it when the terminal loses the keyboard.</li>
+<li><strong>The rest of the numeric keypad</strong> (digits, <code>.</code>, <code>+</code> and Enter) is sent as keypad keys, so it follows
+  DECKPAM/DECKPNM (Table 8-4/8-5): digits and CR in numeric mode, <code>SS3 p</code>..<code>y</code>, <code>n</code>, <code>l</code>, <code>M</code> in application
+  mode. The keypad's Enter is a different key from the main Enter (RETURN), which always sends CR. On
+  Windows the message hook does this (see below); on Linux and macOS <code>keytap.rs</code> does.</li>
+<li><strong>Shift+Page Up / Shift+Page Down</strong> scroll the scroll-back and are not sent to the host. Any other key
+  returns the view to the bottom.</li>
+<li><strong>Alt with a key that types</strong> (letter, digit, punctuation; not Ctrl+Alt, which is AltGr) is Meta: ESC, then the
+  character (<code>input::frame_events</code>, <code>Keyboard::char_key</code>). Alt+Shift+B sends <code>ESC B</code>.</li>
+<li><strong>Special keys</strong> (<code>keys.rs</code>). Two kinds, by <code>Scope</code>. The terminal's (paste twice, scroll back and forward a page, and whether a
+  right click pastes) are each profile's own, edited from the Edit profile pop-up's Special keys button and kept in its
+  Preferences as <code>special_keys</code>. The application's (previous and next tab, zoom in, out and reset) are the same for every profile,
+  edited in the program options (the cog) and kept in <code>state.json</code> as <code>keys</code>. Each operation has a key sequence and a box; a
+  sequence is taken only while its box is ticked and it has one, and no two operations may share one, within a kind or between the
+  two (<code>Bindings::check</code> takes a closure that asks the other kind; the application's is asked of every profile). They start as: Ctrl+V and
+  Shift+Insert (paste), Ctrl+Page Up / Page Down (tabs), Shift+Page Up / Page Down (scroll), Ctrl+= or Ctrl++, Ctrl+-
+  and Ctrl+0 (zoom). Anything not taken goes to the host: Ctrl+V is character 22, and Ctrl+Page Up and Page Down are
+  <code>CSI 5;5~</code> and <code>CSI 6;5~</code> (the manual's Pan Prev/Next Page local functions have no panning to do, so they are not
+  kept). The window is told not to turn Ctrl+C, Ctrl+X, Ctrl+V and the Insert and Delete forms into clipboard
+  events (<code>NativeOptions::clipboard_shortcuts</code> and <code>egui_winit::State::set_clipboard_shortcuts</code>), egui's own zoom
+  keys are off (<code>zoom_with_keyboard</code>), and <code>App::handle_input</code> routes the keys with <code>keys::route</code>. Paste asks the window
+  for the clipboard (<code>ViewportCommand::RequestPaste</code>), which comes back as a paste event. Text fields in pop-ups
+  get Ctrl+C, X and V (and Shift+Insert, Ctrl+Insert, Shift+Delete) the same way.</li>
+</ul>
+<h2>How the Windows-only keys get in</h2>
+<p>egui has no Num Lock key, cannot tell the keypad from the main block, and Windows closes the window on
+Alt+F4 before egui hears about it. <code>vt520/src/winkeys.rs</code> hooks the winit message loop
+(<code>with_msg_hook</code>), consumes those messages and queues events for the app instead.</p>
+<p>This applies only while the keyboard belongs to a <strong>connected terminal</strong>: the Terminal view, no
+dialog open, the window focused, and the active tab connected. Everywhere else (the Profiles view,
+dialogs, a disconnected tab, another window in front) the hook passes every message through, so
+Alt+F4 closes the window and Num Lock is Num Lock, and Num Lock is put back as it was. In a
+connected terminal <strong>Alt+F4 does not close the window</strong> (it is F14); use the close button.</p>
+<p>Windows toggles Num Lock before any window is sent the key, so the message hook alone could only
+toggle it back, which anything watching the lock (a laptop's on-screen display, say) reports as a
+flicker of off and on. So while a connected terminal has the keyboard there is also a <strong>low-level
+keyboard hook</strong> (<code>WH_KEYBOARD_LL</code>) that swallows the user's Num Lock press before the system acts on
+it: the lock never changes and the press is sent as the keypad's Num Lock key (PF1 in application keypad mode). It is removed again when the terminal loses the
+keyboard, because it is called for every key typed in the session. Anything that reads the key some
+other way (raw input, firmware) can still see the press. If the hook cannot be installed, the
+toggle-it-back path is the fallback.</p>
+<h2>Limitations</h2>
+<ul>
+<li>egui cannot see Caps Lock and cannot tell the keypad from the main block. On Windows the message hook
+  reads the keypad by virtual key: with Num Lock on (which the app keeps) the digits, <code>.</code> and <code>+</code> have
+  their own virtual keys, and the keypad's Enter is <code>VK_RETURN</code> with the extended bit set in <code>lParam</code>.
+  Shift+keypad digit is not handled: with Num Lock on Windows turns it into the navigation keys
+  (Home, End, ...), which arrive as those keys.</li>
+<li>On Linux and macOS there is no message hook. <code>vt520/src/keytap.rs</code> wraps eframe's winit
+  application instead (the app runs on its own event loop there) and reads winit's physical keys,
+  which carry the keypad position, under the same "connected terminal has the keyboard" rule. It
+  gives the keypad's top row (PF1 to PF4 in application keypad mode; a Mac's Clear key stands in for Num Lock), Alt/Option+F3..F10 as F13..F20, and
+  reads the whole keypad by physical key, so it stays numeric whatever the Num Lock state (which
+  cannot be set from there, and which the PF1 press toggles on X11 and Wayland). The keypad
+  follows DECKPAM and Table 8-5 there as on Windows.
+  The desktop may take Alt+F-keys first (window managers use Alt+F2, Alt+F4 and others), and a
+  laptop with no keypad has no PF keys at all. Not yet run on either platform.</li>
+<li>Ctrl+keypad <code>*</code> and <code>+</code> (pan up/down, Table 8-6) are reachable only in numeric keypad mode, because in application keypad mode <code>*</code> is PF3.</li>
+<li>egui has no PrintScreen, Scroll Lock or Pause keys. Hold, Print, Break and Set-Up are reached
+  through F-keys per the VT style table, or the Set-Up button.</li>
+<li>The format of DECFNK modifier sequences is assumed to be <code>CSI n ; m ~</code> (<code>TODO(verify)</code>).</li>
+<li>Not implemented: DEC compose sequences, the Caps Lock function, DECKPM, DECSMKR.</li>
+</ul>
+
+<footer>
+  <p><a href="./">Back to the user guide</a></p>
+</footer>
+
+</main>
+</body>
+</html>

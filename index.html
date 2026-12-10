@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VT520 Emulator: User Guide</title>
+<meta name="description" content="How to download, install and use the VT520 Emulator, a software emulation of the DEC VT520 terminal that connects over SSH, Telnet, serial ports and local shells.">
+<link rel="icon" type="image/png" href="images/icon.png">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --soft: #f6f8fa;
+    --link: #0969da; --accent: #0b6e99; --note-bg: #ddf4ff; --note-line: #54aeff;
+    --warn-bg: #fff8c5; --warn-line: #d4a72c; --code-bg: #eff1f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --soft: #151b23;
+      --link: #4493f8; --accent: #4fb3dd; --note-bg: #102a43; --note-line: #1f6feb;
+      --warn-bg: #3a2f0b; --warn-line: #9e6a03; --code-bg: #1c2128;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+  a { color: var(--link); }
+  h1, h2, h3 { line-height: 1.25; }
+  h1 { font-size: 2.1rem; margin: 0; }
+  h2 { font-size: 1.55rem; margin: 3rem 0 .75rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1.2rem; margin: 2rem 0 .5rem; }
+  h4 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+  header { display: flex; align-items: center; gap: 1rem; margin-bottom: .5rem; }
+  header img { width: 64px; height: 64px; }
+  header p { margin: 0; color: var(--muted); }
+  code, kbd { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: .9em; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  kbd { background: var(--soft); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: .05em .4em; white-space: nowrap; }
+  pre { background: var(--code-bg); padding: .75rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .95rem; }
+  th, td { border: 1px solid var(--line); padding: .45rem .7rem; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  figure { margin: 1.25rem 0; }
+  figure img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: .4rem; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .pair figure { margin: 1.25rem 0 0; }
+  @media (max-width: 40rem) { .pair { grid-template-columns: 1fr; } }
+  .note, .warn { padding: .75rem 1rem; border-left: 4px solid var(--note-line); background: var(--note-bg); border-radius: 0 6px 6px 0; margin: 1.25rem 0; }
+  .warn { border-left-color: var(--warn-line); background: var(--warn-bg); }
+  .note > :first-child, .warn > :first-child { margin-top: 0; }
+  .note > :last-child, .warn > :last-child { margin-bottom: 0; }
+  nav.toc { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.5rem; margin: 1.5rem 0; }
+  nav.toc h2 { font-size: 1.1rem; margin: 0 0 .5rem; padding: 0; border: 0; }
+  nav.toc ol { margin: 0; padding-left: 1.3rem; columns: 2; column-gap: 2.5rem; }
+  nav.toc li { break-inside: avoid; }
+  nav.toc ol ol { columns: 1; font-size: .93rem; margin-bottom: .25rem; }
+  @media (max-width: 40rem) { nav.toc ol { columns: 1; } }
+  .top { font-size: .85rem; float: right; font-weight: normal; }
+  footer { margin-top: 4rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <img src="images/icon.png" alt="">
+  <div>
+    <h1>VT520 Emulator</h1>
+    <p>User guide</p>
+  </div>
+</header>
+
+<p>
+  VT520 is a software emulation of the DEC VT520 terminal for your desktop. It is a tabbed application that
+  behaves like a real VT520, down to the Set-Up screens and the way it answers a host's escape sequences,
+  and it connects to modern computers (over SSH) as well as to old ones (Telnet, serial ports).
+</p>
+
+<nav class="toc" aria-label="Contents">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#what-it-does">What it does</a></li>
+    <li><a href="#download">Download</a></li>
+    <li><a href="#install">Install</a>
+      <ol>
+        <li><a href="#install-windows">Windows</a></li>
+        <li><a href="#unsigned">Warnings about unsigned packages</a></li>
+        <li><a href="#uninstall">Updating and uninstalling</a></li>
+      </ol>
+    </li>
+    <li><a href="#window">The window</a></li>
+    <li><a href="#profiles">Profiles</a>
+      <ol>
+        <li><a href="#profiles-list">The Profiles list</a></li>
+        <li><a href="#profiles-groups">Groups</a></li>
+        <li><a href="#profiles-export">Moving profiles to another computer</a></li>
+        <li><a href="#profiles-new">Making a profile</a></li>
+        <li><a href="#profiles-defaults">New profile settings</a></li>
+        <li><a href="#profiles-jumplist">Recent profiles on the Windows taskbar</a></li>
+      </ol>
+    </li>
+    <li><a href="#connecting">Connecting</a></li>
+    <li><a href="#types">Profile types</a>
+      <ol>
+        <li><a href="#ssh">SSH</a></li>
+        <li><a href="#telnet">Telnet</a></li>
+        <li><a href="#serial">Serial</a></li>
+        <li><a href="#raw">Raw</a></li>
+        <li><a href="#local">Local shell</a></li>
+        <li><a href="#wsl">WSL</a></li>
+      </ol>
+    </li>
+    <li><a href="#setup">VT520 Set-Up</a></li>
+    <li><a href="#preferences">Preferences</a></li>
+    <li><a href="#using">Using the terminal</a>
+      <ol>
+        <li><a href="#tabs">Tabs</a></li>
+        <li><a href="#live-settings">Changing a connection's settings</a></li>
+        <li><a href="#clipboard">Copy and paste</a></li>
+        <li><a href="#ended">When a connection ends</a></li>
+        <li><a href="#keyboard">The keyboard</a></li>
+      </ol>
+    </li>
+    <li><a href="#files">Where settings are kept</a></li>
+    <li><a href="#limits">What is not included</a></li>
+    <li><a href="#help">Troubleshooting and getting help</a></li>
+  </ol>
+</nav>
+
+
+<h2 id="what-it-does">What it does <a class="top" href="#">Top</a></h2>
+
+<figure>
+  <img src="images/terminal.png" alt="A VT520 tab, with a cog beside its close button, showing a menu screen with a box drawn in line-drawing characters, double-height and double-width text, and bold, underlined and reversed text.">
+  <figcaption>A tab connected to a host. The text is drawn like a VT520's, including double-height and double-width lines and line-drawing characters.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Terminal emulation.</strong> VT mode of the VT520, following the DEC reference manual: the VT100 to VT500
+    conformance levels, pages, the host-writable status line, user-defined keys, soft and national character sets,
+    double-height and double-width lines, rectangular editing, 80 and 132 columns, and the PC keyboard mapping.
+    UTF-8 text is decoded too, so accents and symbols from current hosts display correctly.</li>
+  <li><strong>Several connections at once,</strong> each in its own tab. Connect over <a href="#ssh">SSH</a>,
+    <a href="#telnet">Telnet</a>, <a href="#serial">serial ports</a>, <a href="#raw">raw sockets</a>, a <a href="#local">local shell</a>, or (on
+    Windows) <a href="#wsl">WSL</a>.</li>
+  <li><strong>Profiles.</strong> Save what you connect to, with its own <a href="#setup">Set-Up</a> and
+    <a href="#preferences">Preferences</a>, and open it in a new tab whenever you need it.</li>
+  <li><strong>The real Set-Up screens.</strong> The VT520's own Set-Up menus (display, keyboard,
+    communications and so on), for each profile.</li>
+  <li><strong>Light and dark mode,</strong> and a white, green or amber screen.</li>
+</ul>
+
+<div class="pair">
+  <figure>
+    <img src="images/terminal-amber.png" alt="The same menu screen in amber on black.">
+    <figcaption>An amber screen.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/terminal-light.png" alt="The same menu screen in dark text on a pale screen, with the window in light mode.">
+    <figcaption>Light mode.</figcaption>
+  </figure>
+</div>
+
+<p>
+  The ASCII-terminal emulations (WYSE, TVI, ADDS, SCO) and the VT525's own colour features are not included; see
+  <a href="#limits">What is not included</a>.
+</p>
+
+
+<h2 id="download">Download <a class="top" href="#">Top</a></h2>
+
+<p>
+  Packages are on the project's <a href="https://github.com/SteveIves/VT520/releases">Releases page</a>. Pick the
+  newest release and download the file for your system from its <em>Assets</em> list.
+</p>
+
+<table>
+  <thead><tr><th>System</th><th>File to download</th></tr></thead>
+  <tbody>
+    <tr><td>Windows 10/11, 64-bit Intel or AMD</td><td><code>vt520-&lt;version&gt;-windows-x64.msi</code></td></tr>
+    <tr><td>Windows 11 on ARM</td><td><code>vt520-&lt;version&gt;-windows-arm64.msi</code></td></tr>
+  </tbody>
+</table>
+
+<p>
+  <code>&lt;version&gt;</code> is the release's number, such as <code>1.0.6</code>. Each release also has a
+  <code>SHA256SUMS</code> file. To check a download, compare its checksum with the line for that file:
+</p>
+<pre><code># Windows (PowerShell)
+Get-FileHash .\vt520-&lt;version&gt;-windows-x64.msi -Algorithm SHA256</code></pre>
+
+<div class="note">
+  <strong>Only Windows is supported for now.</strong> Linux and macOS are not currently supported, and there are no
+  packages for them, but support for both is planned for the future. They are switched off until they can be built
+  and tested properly (the program has only ever been tried on build servers, never on a real Mac).
+</div>
+
+
+<h2 id="install">Install <a class="top" href="#">Top</a></h2>
+
+<p>
+  The packages are <strong>not signed</strong> (signing certificates cost money that this project does not have),
+  so your system will warn you. That is expected and does not mean anything is wrong with the file; the checksum
+  above is how to check it. <a href="#unsigned">What you will see</a> is described below.
+</p>
+
+<h3 id="install-windows">Windows</h3>
+<ol>
+  <li>Double-click the <code>.msi</code> file.</li>
+  <li>If Windows says <strong>Windows protected your PC</strong>, choose <strong>More info</strong>, then
+    <strong>Run anyway</strong>.</li>
+  <li>Follow the installer. It asks you to accept the licence and which options you want (below), then installs for all users in
+    <code>C:\Program Files\SteveIves\VT520</code> (it asks for administrator approval, and shows the publisher as
+    <em>Unknown</em>).</li>
+  <li>Start <strong>VT520</strong> from the Start menu.</li>
+</ol>
+<p>
+  The installer's <strong>Options</strong> page has three checkboxes, all <strong>on</strong> unless you untick them:
+  <strong>Fonts</strong> installs the bundled fonts into a <code>fonts</code> folder in the install folder (they are not installed into Windows),
+  <strong>Desktop shortcut</strong> puts a VT520 shortcut on everyone's desktop, and <strong>Add to PATH</strong> adds the install folder to the
+  system <code>PATH</code> (every user's), so that <code>vt520</code> and <code>vt520c</code> can be run by name from any terminal; terminals that are
+  already open see it when they are started again. Uninstalling removes all three, and an update leaves off the ones you unticked.
+</p>
+<p>
+  To install without clicking through, use <code>msiexec /i vt520-&lt;version&gt;-windows-x64.msi /qb</code> from an
+  administrator prompt. That installs the program and all three options; to leave one out, set it to <code>0</code>, for example
+  <code>INSTALL_FONTS=0</code>, <code>INSTALL_DESKTOP_SHORTCUT=0</code> or <code>INSTALL_ADD_TO_PATH=0</code> (all three: the program alone).
+</p>
+
+<h3 id="unsigned">Warnings about unsigned packages</h3>
+<table>
+  <thead><tr><th>System</th><th>What you will see</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>Windows</td><td>SmartScreen: <em>Windows protected your PC</em>. The installer's administrator prompt names the publisher as <em>Unknown</em>.</td><td>Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</td></tr>
+  </tbody>
+</table>
+
+<h3 id="updating">Updating</h3>
+<p>
+  VT520 looks on GitHub, about once a day, for a newer release. It asks GitHub for the list of releases and sends nothing
+  else (see the <a href="privacy.html">privacy policy</a>). When there is one, a green <strong>down-arrow</strong> button appears in
+  the tab strip, beside the cog. VT520 never opens a pop-up on its own, so nothing you type can land in one. (The one exception is when
+  you ask it to look, with the <strong>Check for updates</strong> button described below, and wait in the About view for the answer.) Press the button to see the new version and
+  its release notes, with three buttons:
+</p>
+<ul>
+  <li><strong>Update</strong> downloads the installer, checks it against the release's <code>SHA256SUMS</code>, closes VT520
+    and runs the installer. Windows asks for permission, as it does for any install, and VT520 starts again when it is done,
+    whether or not the install went through (if you say no to the permission prompt, you are simply back where you were). If
+    the download does not match its checksum it is thrown away and never run. This works for the copy installed from the
+    <code>.msi</code>. For any other copy, the button is <strong>Open release page</strong>, which opens the release in your browser.</li>
+  <li><strong>Skip this version</strong> stops VT520 telling you about this version, in every window. The next release is offered as usual.</li>
+  <li><strong>Later</strong> closes the pop-up. The button stays, and the pop-up can be opened again.</li>
+</ul>
+<p>
+  The installer will not run while any VT520 window is open, and closing windows for you would cut their connections. If other windows are
+  open, the pop-up says <em>Close the other N VT520 windows to update</em>, and <strong>Update</strong> stays greyed out until this is the
+  only one (it looks again every second). If this window has connections open, VT520 asks before closing them.
+</p>
+<p>
+  The packages are not signed, so the checksum protects against a damaged or incomplete download, but cannot prove who made the file.
+  Updating through the button is as safe as downloading the <code>.msi</code> from the Releases page yourself.
+</p>
+<p>
+  With several windows open, only the first one to find the check due makes it; the others show what it found. To switch the
+  check off (on a network that does not allow it, say), clear <strong>Check for updates</strong> in the
+  <strong>VT520 Program Options</strong>. Then VT520 contacts GitHub for nothing, and you can update by installing a newer
+  package over the old one.
+</p>
+<p>
+  To look straight away instead of waiting for the daily check, open the <a href="#about">About</a> view (the <strong>(i)</strong> button)
+  and press <strong>Check for updates</strong>, at the bottom left. Beside the button it says whether a newer version was found, or that
+  VT520 is up to date, or that GitHub could not be reached. When there is a newer version, the green button appears in the tab strip as
+  usual and the pop-up above opens as well; press <strong>Later</strong> (or <kbd>Escape</kbd>) if you do not want it now, and you are
+  back in the About view. If you close the About view before the answer comes, only the green button appears. The button is greyed out
+  while <strong>Check for updates</strong> is cleared in the <strong>VT520 Program Options</strong>. A version you chose to
+  <strong>Skip</strong> is not offered, here or by the daily check.
+</p>
+
+<h3 id="uninstall">Uninstalling</h3>
+<ul>
+  <li><strong>Uninstall</strong> in the usual way for your system: <em>Installed apps</em> (or <em>Apps &amp;
+    features</em>) in Windows settings.</li>
+  <li>Your profiles and settings are <strong>left behind</strong> when you uninstall, so a later install finds them
+    again. They are in <a href="#files">the folder described below</a>; delete it to remove them too.</li>
+</ul>
+
+
+<h2 id="window">The window <a class="top" href="#">Top</a></h2>
+
+<p>VT520 starts on the Profiles list (unless <em>Show profile list on startup</em> is turned off in the Program options, described below).</p>
+
+<figure>
+  <img src="images/profiles-dark.png" alt="The VT520 window showing the Profiles list: Build server (SSH), Command Prompt (Local), Lab instrument (Serial), Legacy host (Telnet), PowerShell (Local) and WSL, with buttons New, Edit, Copy, Delete and Connect, and New profile settings.">
+  <figcaption>The Profiles list, which is where the app starts. The profiles shown here are examples.</figcaption>
+</figure>
+
+<p>Along the top is the tab strip:</p>
+<ul>
+  <li>The <strong>Profiles</strong> tab at the left end brings back the list of profiles.</li>
+  <li><strong>+</strong>, next to it, opens the <a href="#connecting">New connection</a> list, to start a connection in
+    a new tab.</li>
+  <li>One <strong>tab for each open connection</strong>, named after its profile. A tab whose host has hung up is
+    marked <em>(closed)</em>. The <strong>&times;</strong> on a tab closes it, and the small <strong>cog</strong> to the left
+    of the &times; opens the <a href="#live-settings">settings of that connection</a>; the cog is highlighted while the
+    connection has settings that are not saved to its profile. While a connection's tab is showing, its
+    name is also the title of the window (which goes back to <em>VT520</em> on the Profiles list).</li>
+  <li>The <strong>sun/moon</strong> button switches the whole window between light and dark. It remembers your
+    choice; until you make one it follows your system's setting. In light mode the terminal screens change from
+    light text on black to dark text on a pale screen of the profile's colour.</li>
+  <li>The <strong>&minus;</strong> and <strong>+</strong> buttons make the text and controls of the whole window
+    smaller or larger, a step at a time. They do the same as <kbd>Ctrl</kbd>+<kbd>-</kbd> and
+    <kbd>Ctrl</kbd>+<kbd>+</kbd> on the keyboard, and <kbd>Ctrl</kbd>+<kbd>0</kbd> goes back to 100% (these keys can be changed in the Program Options' <a href="#special-keys">special keys</a>). The percentage
+    appears in the corner for a moment whenever it changes, and is remembered the next time you start VT520.</li>
+  <li>The <strong>cog</strong> button opens the <strong>VT520 Program Options</strong>: settings for VT520 itself rather than
+    for any profile. <em>Single window mode</em> is described under
+    <a href="#profiles-jumplist">Recent profiles</a>. <em>Show profile list on startup</em> (on by default) makes
+    VT520 start with the Profiles list showing; with it off, VT520 starts on an empty terminal view, and the
+    Profiles tab is one click away. <em>Close tabs after exit</em> is described under
+    <a href="#ended">When a connection ends</a>, and <em>Enter SSH passwords in the terminal</em> and
+    <em>Offer to save SSH passwords</em> under <a href="#ssh">SSH</a>; they apply to every profile. <em>Log host traffic</em> is
+    described under <a href="#help">Troubleshooting</a>. <em>Check for updates</em> (on by default) is described under
+    <a href="#updating">Updating</a>. On Windows there are four more, all off by default: <em>Start on login</em> starts VT520
+    when you log in to Windows; <em>Start minimized</em> starts it minimized (to the taskbar, or to the tray if <em>Minimize to
+    system tray</em> is on) without the window being seen first, except when it is started for one profile with <code>--profile</code> or from the Jump List;
+    <em>Close to system tray</em> makes closing the window (the &times; button, or <kbd>Alt</kbd>+<kbd>F4</kbd> when no terminal has the
+    keyboard) leave VT520 running in the tray, where <em>Exit</em> on the icon's menu is then the way to quit; and <em>Minimize to system tray</em> makes minimizing the window put VT520 in the notification
+    area (the tray) instead of leaving it on the taskbar. Both tray options need <em>Single window mode</em> (they are greyed out without it), so that starting VT520 again finds
+    the window that is hidden in the tray instead of opening another; turning Single window mode off asks first, and turns them off too.
+    With either tray option on, VT520's icon is in the tray all the time the program is running,
+    whether the window is showing or not. Click it to bring the window forward (restoring it if it is minimized), or right-click it for
+    <em>Restore</em> and <em>Exit</em>. The same menu lists all your profiles, with a submenu for each group: choosing one opens
+    it in a new tab, or, if it already has a tab open, shows that tab. The list is kept up to date as you change profiles and groups. Starting VT520 again with <em>Single window mode</em> on brings the window back too.
+    The <em>Special keys</em> there are the keys that change tabs and zoom, which you can
+    change or switch off (see <a href="#special-keys">Special keys</a>).</li>
+  <li>When a newer version of VT520 has been released, a green <strong>down-arrow</strong> button appears next to the cog. It
+    opens the <a href="#updating">update</a> pop-up. It is not there when VT520 is up to date, or when <em>Check for updates</em>
+    is turned off.</li>
+  <li>The <strong>(i)</strong> button shows the <a href="#help">About</a> view.</li>
+</ul>
+
+<figure>
+  <img src="images/profiles-light.png" alt="The Profiles list in light mode.">
+  <figcaption>The same list in light mode.</figcaption>
+</figure>
+
+<p>
+  At the bottom is a status line. For the current tab it shows the VT520's <em>Active Position Indicator</em> in
+  the form <code>page(row,column)</code>, such as <code>1(18,043)</code>, then the size of the screen in columns
+  and rows (<code>83x26</code>). <strong>HOLD</strong> appears there when the screen is held, and any problem with the
+  connection is shown in red.
+</p>
+<p>
+  The window remembers where you left it, its size, the zoom, and the profile you used last.
+</p>
+
+
+<h2 id="profiles">Profiles <a class="top" href="#">Top</a></h2>
+
+<p>
+  A <strong>profile</strong> is a saved entry that says what to connect to. It has its own details (host, port and user for
+  SSH, Telnet and Raw; port and line settings for serial; program, arguments and start folder for a local shell), its own
+  <a href="#setup">Set-Up</a> and its own <a href="#preferences">Preferences</a>. A <strong>connection</strong> is what you
+  have when a profile is opened in a tab, so you can have several connections from one profile.
+</p>
+<p>
+  On first run VT520 creates some profiles for you. On Windows these are <strong>Command Prompt</strong>
+  (<code>cmd.exe</code>) and <strong>PowerShell</strong> (<code>pwsh.exe</code>, or
+  <code>powershell.exe</code> if PowerShell 7 is not installed), both with no arguments, and, if WSL is installed with at least one
+  distribution, a <strong>WSL</strong> profile. On Linux and macOS there is one <strong>Bash</strong> profile. They are
+  ordinary profiles: edit or delete them as you like.
+</p>
+<p>
+  On Windows, if PuTTY has saved sessions on the computer, VT520 offers <em>once</em>, when it starts, to import them as profiles.
+  SSH, Telnet, serial and Raw sessions are imported (a serial session keeps its port, speed, data bits, parity, stop bits and flow
+  control; a Raw session gets local echo and CR LF on Enter, as in PuTTY, unless its local echo was forced off); Rlogin, SUPDUP and bare ssh-connection sessions, and PuTTY's Default Settings, are not. A session whose name is already used
+  by a profile is imported as <em>name 2</em>, so nothing you have is changed, and PuTTY's own sessions are never touched. PuTTY key files
+  (<code>.ppk</code>) are not carried over, so an imported SSH profile asks for a password. Whether you answer Yes or No, the question
+  is not asked again. Start VT520 with <code>--no-putty-import</code> to skip the question for that run (it is not counted as asked, so a later start without the option still makes it); that suits scripts and automated tests.
+</p>
+
+<h3 id="profiles-list">The Profiles list</h3>
+<p>Select a profile, then use the buttons below the list:</p>
+<table>
+  <tbody>
+    <tr><th>New</th><td>Make a new profile (see <a href="#profiles-new">below</a>).</td></tr>
+    <tr><th>Edit</th><td>Change the profile's name, what it connects to and its Preferences, and open its Set-Up.</td></tr>
+    <tr><th>Copy</th><td>Make a copy, with all of its settings (and its remembered password, if it has one).</td></tr>
+    <tr><th>Delete</th><td>Delete it, after asking. Tabs already open from it stay open.</td></tr>
+    <tr><th>Connect</th><td>Open the profile in a new tab.</td></tr>
+  </tbody>
+</table>
+<p>
+  The actions that work on a profile (connect, edit, copy, export, delete) are on the <strong>right-click menu</strong> of a row, and right-clicking below the rows offers
+  New profile, the defaults, and <a href="#profiles-export">importing and exporting</a> profiles. <strong>Double-clicking</strong> a row connects, and the <kbd>&uarr;</kbd> and
+  <kbd>&darr;</kbd> keys move the selection. The column titles stay at the top of the list when there are enough profiles for it to scroll. The profile that is selected when you close the window is selected again the next time VT520 starts.
+</p>
+<p>
+  To <strong>rename</strong> a profile without opening Edit, select it and press <kbd>F2</kbd>: its name becomes a box with the text selected.
+  Press <kbd>Enter</kbd>, or click anywhere else, to keep the new name, or <kbd>Esc</kbd> to give up. A name that is empty, or that another
+  profile already has, is not used: the box stays open and the status bar says why.
+</p>
+<p>
+  To pick <strong>several profiles</strong>, hold <kbd>Ctrl</kbd> and click to add or remove one, hold <kbd>Shift</kbd> and click (or press
+  <kbd>Shift</kbd>+<kbd>&uarr;</kbd> or <kbd>&darr;</kbd>) to pick a block, or press <kbd>Ctrl</kbd>+<kbd>A</kbd> to pick them all. While
+  several are picked the things that can be done to them are <strong>Delete</strong>, from the button or the right-click menu, which asks once
+  for all of them, and <strong>Export</strong>, from the right-click menu. Edit, Copy, Connect and rename work on one profile at a time.
+</p>
+
+<p>
+  A profile that is not filled in enough to connect (an SSH, Telnet or Raw profile with no host name, a Raw profile with no port, a Serial profile with no
+  port name, or a port that is not a number) shows <strong>Incomplete profile</strong> in the <em>Connects to</em> column. It cannot be connected to, by
+  <strong>Connect</strong>, double-clicking or <kbd>Enter</kbd>, here or in the New connection pop-up, until you <strong>Edit</strong> it and fill in what is missing. In the Edit pop-up the fields that are needed are outlined in red while they are empty (or, for a
+  port, not a number). The pop-up can still be closed with them empty: the profile is kept, and shows as incomplete in the list.
+</p>
+
+<p>
+  A profile can also be one that cannot be connected to <em>on this computer</em>: a Serial profile whose port is not there (it is not plugged in, or the profile came from
+  another computer), a WSL profile whose distribution is not installed, or a Local profile whose program, given by its path, or start folder is not there. Its <strong>Connect</strong> button
+  is greyed out, and says why when you point at it, and double-clicking and <kbd>Enter</kbd> do nothing. It stays in the list, and can still be edited, copied and deleted: <strong>Edit</strong> it to choose
+  a port, distribution or folder that exists, or leave it until the port is plugged in.
+</p>
+
+<h3 id="profiles-groups">Groups</h3>
+<p>
+  Profiles can be kept in <strong>groups</strong>. The list shows the profiles that are in no group first, and then the groups, by name, each with its profiles drawn in a little under it.
+</p>
+<ul>
+  <li><strong>Make a group:</strong> right-click below the rows and choose <strong>New profile group</strong>. A row with a box for the name appears where the groups begin: type the
+    name and press <kbd>Enter</kbd> (or click away). <kbd>Esc</kbd>, or leaving the box empty, gives up. A group's name must be different from every other group's.</li>
+  <li><strong>Pick it:</strong> click the group's row, or move to it with <kbd>&uarr;</kbd> and <kbd>&darr;</kbd>, as for a profile. Only one group is picked at a time, and while it is
+    no profile is, so the buttons below the list that work on a profile are greyed out until you pick one again. <strong>New</strong> stays available, and makes a profile in the group that is picked (or, when a profile that is in a group is picked, in that profile's group). <kbd>F2</kbd> renames the group, in place, as it does a profile.</li>
+  <li><strong>Fold it away or show it:</strong> click its arrow (which points down when it is open, and right when it is folded away), double-click its row, or press <kbd>Enter</kbd> on it. Its profiles are hidden while it is folded away, and it
+    stays that way the next time VT520 starts. The number after its name is how many profiles are in it.</li>
+  <li><strong>Put profiles in it:</strong> drag a profile, or several that you have picked, onto the group's row (or onto a profile in it). A group that is folded away opens to show them.</li>
+  <li><strong>Take them out, or move them:</strong> drag the profiles onto the white space below the rows or onto a profile that is in no group to take them out, or onto another group's row to move them there. A profile's right-click menu also has
+    <strong>Remove from group</strong>.</li>
+  <li><strong>The group's right-click menu</strong> has <strong>Expand</strong> or <strong>Collapse</strong>, <strong>New profile in this group</strong> (the same as New, with the profile starting in the group),
+    <strong>Rename group</strong>, and <strong>Delete group</strong>, which is available only when nothing is in the group (drag its profiles out first).</li>
+</ul>
+<p>
+  The group a profile is in is kept in the profiles file, with the profile (and empty groups with the list of groups), and does not change anything about how it connects. Copy puts the copy in the same group.
+</p>
+
+<h3 id="profiles-export">Moving profiles to another computer</h3>
+<p>
+  Profiles can be written to a file and read back in, to set up another computer with the same ones, to share a few with someone, or to keep a backup.
+  Both are on the right-click menu of the Profiles list, and both open the system's usual file dialog, on Windows, macOS and Linux alike.
+</p>
+<ul>
+  <li><strong>Export:</strong> right-click a profile and choose <strong>Export&hellip;</strong>. With several profiles picked, the menu says <strong>Export <em>n</em> profiles&hellip;</strong>; a group's menu has <strong>Export group&hellip;</strong>; and right-clicking below the rows offers
+    <strong>Export all profiles&hellip;</strong>. Choose where to put the file (it suggests <code>vt520-profiles.json</code>). The file holds each profile's name, what it connects to, its Set-Up and its Preferences, and the groups they are in.
+    <strong>Passwords are never in it</strong>: a profile that had one remembered asks for it the first time it connects on the other computer. Nothing else of this computer's goes in it either (the window's size and place, the program options, the update check).</li>
+  <li><strong>Import:</strong> right-click below the rows and choose <strong>Import profiles&hellip;</strong>, then choose the file. The profiles in it are <em>added</em> to the list; nothing you have is changed or replaced. One whose name is already used is added as
+    <em>name 2</em> (or the next number that is free), and one in a group is put in the group of that name (made, if there is none). The profiles that were added are picked, and the status bar says how many there were. A <code>profiles.json</code> copied from another computer's <a href="#files">settings folder</a> can be imported the same way.</li>
+  <li><strong>Profiles that cannot be used here:</strong> a Serial profile whose port, or a WSL profile whose distribution, is not on the computer it is imported to is added all the same, and shown as
+    <a href="#profiles">described above</a>: it cannot be connected until you Edit it (or the port is there), but it can be edited, copied and deleted. The status bar says how many of the imported profiles are like this.</li>
+</ul>
+<p>
+  The <a href="#files">settings folder</a> is in the user's <em>Roaming</em> area on Windows, but that folder only follows you from one computer to another where your organisation has set up roaming profiles, so on an ordinary computer it does not.
+  Exporting and importing is the way to move profiles.
+</p>
+
+<h3 id="profiles-new">Making a profile</h3>
+<p>
+  Choose <strong>New</strong>, type a <strong>name</strong> (each profile's name must be different), and pick its
+  <strong>type</strong>: SSH, Telnet, Serial, Raw, Local or WSL. WSL is greyed out (hover over it to see why) except on
+  Windows with WSL installed. Choosing <strong>Create</strong> goes straight on to the pop-up that edits the profile.
+</p>
+
+<figure>
+  <img src="images/new-profile.png" alt="The New profile dialog, with a Name field and a choice of type: SSH, Telnet, Serial, Raw, Local, WSL.">
+  <figcaption>The New profile dialog.</figcaption>
+</figure>
+
+<p>
+  The <strong>Edit profile</strong> pop-up starts with the profile's <strong>Name</strong>, which you can change there (tabs
+  already open from it are renamed too; a name that is empty or already taken is not used, and the pop-up says so), and its
+  <strong>Type</strong>. Below those are the details of what the profile connects to, with the profile's
+  <a href="#preferences">Preferences</a> below them. Its <strong>VT520 settings</strong> button, at the foot, opens the
+  profile's own <a href="#setup">Set-Up</a> on top of it, and its <strong>Special keys</strong> button, next to that, opens the
+  profile's <a href="#special-keys">special keys</a>. Every change is saved at once, and applies to the
+  profile's open tabs (except those that have <a href="#live-settings">settings of their own</a>). Use <strong>Close</strong> (or <kbd>Enter</kbd> or <kbd>Escape</kbd>) to finish.
+</p>
+
+<figure>
+  <img src="images/profile-ssh.png" alt="The Edit profile pop-up for an SSH profile: Name, Type, Host, Port, User, a Log in with menu, a Password box with Save and Clear buttons, and below them the profile's Preferences and the VT520 settings, Special keys and Close buttons.">
+  <figcaption>Editing an SSH profile. What is in the pop-up depends on the profile's type; see <a href="#types">Profile types</a>.</figcaption>
+</figure>
+
+<h3 id="profiles-defaults">New profile settings</h3>
+<p>
+  At the right of the buttons below the list, the <strong>New profile settings</strong> button opens the
+  <a href="#preferences">Preferences</a> that new profiles start with (and a <strong>VT520 settings</strong> button for their
+  <a href="#setup">Set-Up</a>, and a <strong>Special keys</strong> button for their <a href="#special-keys">special keys</a>). A new profile starts as a copy of these, so set them once to suit you
+  (the font, say, or the screen colour). Changing the defaults does not change profiles that already exist, unless you
+  press <strong>Apply to all profiles</strong>, next to <strong>Close</strong>. After asking you to confirm, it gives every
+  existing profile these Preferences. It leaves each profile's special keys
+  alone: the special keys have an <strong>Apply to all profiles</strong> button of their own (below).
+</p>
+
+
+<h3 id="profiles-jumplist">Recent profiles on the Windows taskbar</h3>
+<p>
+  On Windows, right-click VT520's button on the taskbar (or its Start menu entry) to see a <strong>Recent profiles</strong>
+  list: the last ten profiles you connected, the most recent first. Choosing one connects that profile in a new tab of the running window (or opens a new VT520 window if
+  <em>Single window mode</em> (in the Program options) is off or VT520 is not running), just as <strong>Connect</strong> does. A profile you have deleted is dropped from the list.
+  To take an entry off the list, right-click it and choose <strong>Remove from this list</strong>.
+</p>
+<p>
+  The <strong>Single window mode</strong> checkbox in the <strong>VT520 Program Options</strong>
+  (the cog button in the tab strip), on by default, applies to the whole app rather than to any one profile. While it is on, starting VT520 again (from a Jump
+  List entry, a shortcut or <code>vt520.exe --profile &lt;name or id&gt;</code>) connects that profile in a new tab of the
+  window that is already open and brings it forward; with no profile it just brings the window forward. If a pop-up is
+  open the request waits until it is closed. Turn it off to get a new window for every launch. It takes effect the next
+  time VT520 starts.
+</p>
+<p>
+  The same thing works from any shortcut or command line: <code>vt520.exe --profile &lt;name or id&gt;</code>. If there is
+  no such profile, VT520 says so and shows the Profiles list.
+</p>
+
+<h3 id="console-mode">In Windows Terminal, cmd.exe or PowerShell</h3>
+<p>
+  <code>vt520c --profile &lt;name or id&gt;</code> runs a profile in the terminal you start it from, with no VT520 window, so a session can
+  be a tab of Windows Terminal. To open one from Windows Terminal's command line:
+  <code>wt new-tab --title "VT520: My host" vt520c --profile "My host"</code> (use the full path to <code>vt520c.exe</code>, in the VT520
+  folder under Program Files, if it is not on your <code>PATH</code>). <code>vt520.exe --console --profile &lt;name&gt;</code> does the
+  same without making the shell wait. It needs Windows 10 version 1809 or later.
+</p>
+<p>
+  The terminal is still the full VT520 emulation: the host's escape sequences are handled by VT520 and the result is drawn
+  on your terminal, so Set-Up choices, the keyboard and the profile's connection (SSH, Telnet, serial, Raw, WSL or a local shell) work as in the
+  window. What a text terminal cannot show is approximated:
+</p>
+<ul>
+  <li><strong>Double-width and double-height lines</strong> need a terminal that supports them (recent Windows Terminal does).</li>
+  <li><strong>132 columns.</strong> A classic console window is made as wide as the host asks. Windows Terminal cannot be resized by a program: it shows
+    as much as fits, so make the pane wide enough.</li>
+  <li><strong>Soft fonts</strong> (downloaded characters) are drawn as a shade of block for how much of the character is filled in.</li>
+  <li>A host-writable <strong>status line</strong> takes the bottom row.</li>
+  <li><strong>PF1 to PF4</strong> are <kbd>Num Lock</kbd> and the keypad's <kbd>/</kbd>, <kbd>*</kbd> and <kbd>-</kbd> to begin with, whatever the host's keypad mode; in a profile's <em>Special keys</em> (and the defaults for new profiles) you can give <em>Send PF1</em> to <em>Send PF4</em> other keys, such as <kbd>F1</kbd> or <kbd>Shift</kbd>+<kbd>F1</kbd>. Click the button and press the key; the keypad keys show as Keypad NumLock, Keypad /, Keypad ** and Keypad *-, and can be used with <kbd>Ctrl</kbd>, <kbd>Alt</kbd> and <kbd>Shift</kbd> in any combination (not <kbd>Ctrl</kbd>+<kbd>Num Lock</kbd>, which many keyboards send as Pause). A terminal is not told of those keys,
+    so VT520 watches the keyboard itself (a keyboard hook) while the terminal its session is in is the window in front and has focus, and takes the ones that are bound to a PF key (Num Lock only when it is, where it does not toggle; a Num Lock that is not bound is Num Lock). With another window in front, or another tab of the terminal selected, they are left alone. If the hook cannot be installed,
+    VT520 asks the terminal to send the keypad as a keypad, which Windows Terminal answers for <kbd>/</kbd>, <kbd>*</kbd> and <kbd>-</kbd>. On any keyboard,
+    <kbd>Ctrl</kbd>+<kbd>]</kbd> and then <kbd>1</kbd> to <kbd>4</kbd> sends PF1 to PF4.</li>
+  <li><strong>Scroll-back</strong> is your terminal's own. The window's Set-Up screens, tabs and local keys such as Hold Screen are not
+    available.</li>
+</ul>
+<p>
+  <kbd>Ctrl</kbd>+<kbd>]</kbd> is this mode's own key. To leave, press <kbd>Ctrl</kbd>+<kbd>]</kbd> and then <kbd>q</kbd> (press <kbd>Ctrl</kbd>+<kbd>]</kbd> twice to send it to the host). The
+  session also ends, and the program with it, when the host closes the connection and the program option that closes a tab when the host
+  closes the connection is on; otherwise <kbd>Enter</kbd> reconnects and <kbd>Esc</kbd> closes it.
+</p>
+
+<h2 id="connecting">Connecting <a class="top" href="#">Top</a></h2>
+
+<p>
+  There are three ways to open a profile in a new tab: <strong>Connect</strong> (or double-click) on the Profiles list,
+  or the <strong>+</strong> button in the tab strip, which opens the <strong>New connection</strong> list. In that list,
+  pick a profile and choose <strong>Connect</strong> (or press <kbd>Enter</kbd>, or double-click). To add or change profiles, use the Profiles tab.
+</p>
+
+<figure>
+  <img src="images/new-connection.png" alt="The New connection dialog listing the profiles, with Cancel and Connect buttons.">
+  <figcaption>The New connection list that the <strong>+</strong> button opens.</figcaption>
+</figure>
+
+<p>
+  While the connection is being made the dialog shows <em>Connecting to…</em> with a Cancel button. If the host asks a
+  question (a password, a one-time code, or whether to trust an unknown host key), the question appears in the same
+  dialog. If it cannot connect, the reason is shown in red and you can correct the profile and try again.
+</p>
+<p>
+  Dialogs in VT520 are <strong>modal</strong>: the rest of the window is blocked while one is open, and the keyboard
+  belongs to the dialog. <kbd>Enter</kbd> presses the highlighted default button and <kbd>Escape</kbd> presses
+  Cancel (or No).
+</p>
+<p>
+  The three big ones, <strong>Edit profile</strong>, <strong>VT520 settings</strong> and <strong>Special keys</strong>, are
+  windows of their own, centred over the main window. Each is as big as what is in it needs, which can be more than the
+  main window, so a small main window does not squeeze them; one that would not fit on the screen scrolls instead. The main window is
+  dimmed behind them, and clicking it brings the dialog forward. Where the program draws on the CPU (there is no graphics
+  hardware), or when the environment variable <code>VT520_POPUPS=inline</code> is set, they stay inside the main window.
+</p>
+
+
+<h2 id="types">Profile types <a class="top" href="#">Top</a></h2>
+
+<h3 id="ssh">SSH</h3>
+<p>
+  VT520 has a built-in SSH client: you do not need an <code>ssh</code> program installed. The details are
+  <strong>Host</strong> and <strong>Port</strong> (empty means 22; the port is on the same row as the host), then
+  <strong>User</strong> (empty means your local user name) below them. The host can be a name from your <code>~/.ssh/config</code>, because VT520 shares your <code>~/.ssh</code>
+  folder: <code>known_hosts</code>, <code>config</code> host aliases, key files and the ssh-agent.
+</p>
+<p>
+  <strong>Log in with</strong> says what the profile offers the host, and nothing else is ever tried. (Some hosts, OpenVMS
+  among them, count every rejected login, key offers included, and report or act on the count, so a program that
+  tries every key you own is not harmless.)
+</p>
+<ul>
+  <li><strong>Password</strong> (the default, and what a profile made before this choice existed uses): only the password
+  is sent. It uses the <strong>remembered password</strong> if the profile has one (once only), otherwise it
+  <strong>asks</strong>; password and keyboard-interactive login are both supported. No key is offered.</li>
+  <li><strong>Certificate</strong>: the certificate (key pair) chosen in the <strong>Certificate</strong> row, below the password, is tried first. If the host does not accept it,
+  you are <strong>asked</strong> for the password; a saved password is not used, which is why the <strong>Password</strong> row is greyed out in this mode.
+  The list holds the keys in <code>~/.ssh</code> that have a <code>.pub</code> file beside them, and those <code>~/.ssh/config</code>
+  names for the host; <strong>Other file&hellip;</strong> lets you type another path. Left on the first entry, it uses the one
+  <code>~/.ssh/config</code> names for the host, else the first of <code>id_ed25519</code>, <code>id_ecdsa</code> and <code>id_rsa</code>. If the ssh-agent holds the key
+  it signs, and nothing is asked; otherwise the key file is read, and a passphrase, if it needs one, is asked for. If the key file is missing the connection
+  is not attempted and the tab says so. <strong>Certificate</strong> is greyed out when there is nothing to choose from.</li>
+</ul>
+<p>
+  If the host's key is not in <code>known_hosts</code> yet, you are shown its fingerprint and asked whether to continue (and, if you do, it is recorded). A key
+  that has <em>changed</em> since it was recorded is refused with a warning, without asking. If you know the host
+  was rebuilt, remove its old line from <code>~/.ssh/known_hosts</code> and connect again.
+</p>
+
+<h4>Remembering a password</h4>
+<p>
+  The <strong>Password</strong> box in an SSH profile's Edit pop-up saves a password for that user, host and port, to be
+  used when the profile logs in with a password (it is greyed out for a Certificate profile, which asks instead). It is kept in the system's credential store (Windows Credential
+  Manager, the macOS Keychain, or the Linux Secret Service), <em>not</em> in the profile file. <strong>Clear</strong>
+  forgets it. Typing a password at a prompt can offer to remember it too: after a successful login VT520 asks <em>Save
+  password?</em>, and its <strong>Don't ask me again</strong> box turns that question off (it is the
+  <em>Offer to save SSH passwords</em> setting in the <strong>VT520 Program Options</strong>, the cog button, where you
+  can turn it on again). Like the other two SSH settings below, it applies to every profile.
+</p>
+<div class="note">
+  The credential-store code on macOS and Linux has not been tried on a real system yet. If saving a password does not
+  work there, you are told why and it simply asks each time.
+</div>
+
+<h4>Prompts in the terminal</h4>
+<p>
+  By default, passwords and host-key questions appear in a dialog. With <em>Enter SSH passwords in the
+  terminal</em> (which covers host-key questions too) turned on in the <strong>VT520 Program Options</strong> (the cog button), the tab opens at once and the questions appear in it, as
+  PuTTY does. <kbd>Escape</kbd> or <kbd>Ctrl</kbd>+<kbd>C</kbd> cancels a prompt.
+</p>
+
+<h3 id="telnet">Telnet</h3>
+<p>
+  <strong>Host</strong> and <strong>Port</strong> (empty means 23). VT520 handles Telnet's option negotiation and reports
+  the window size to the host, so it follows the window when you resize it. Telnet is not encrypted: use it only on
+  networks you trust, or for equipment that offers nothing else.
+</p>
+
+<h3 id="serial">Serial</h3>
+<p>
+  <strong>Port</strong> is the port's name: <code>COM3</code> on Windows, <code>/dev/ttyUSB0</code> or similar on Linux
+  and macOS. The <strong>Detected ports</strong> menu lists the ports the computer has, to pick one. The <strong>Line
+  settings</strong> are <strong>transmit speed</strong>, <strong>word size</strong>, <strong>parity</strong> and
+  <strong>stop bits</strong>, with <strong>transmit flow control</strong> and <strong>receive flow control</strong>; they
+  are the same values as the Serial comms page in <a href="#setup">Set-Up</a>. The port uses the transmit speed, and
+  turns XON/XOFF flow control on if either flow control value includes it (the DSR and DTR handshakes are not used).
+  While the tab is open the port is held ready (DTR and RTS are raised), and closing the tab lowers them and lets the
+  port go, so another program can use it. A new serial profile starts with the first port the computer lists.
+  Turn on <strong>Reconnect when the port returns</strong> (in the profile's preferences) and a tab whose port drops, such
+  as a USB adapter that is unplugged, keeps trying to open it again every second and carries on by itself once it is back;
+  press <kbd>Enter</kbd> in the tab to try at once, or <kbd>Escape</kbd> to close it.
+</p>
+
+<figure>
+  <img src="images/profile-serial.png" alt="The Edit profile pop-up for a serial profile: Port COM3 with a Detected ports menu, and Line settings for transmit speed, word size, parity and stop bits.">
+  <figcaption>Editing a serial profile.</figcaption>
+</figure>
+
+<p>
+  The same speed, word size, parity, stop bits and flow control are in the <strong>Line settings</strong> of the cog's
+  <em>Settings for this connection</em> pop-up on a serial tab, and on the Serial comms page in Set-Up: change them
+  there while the tab is connected and the open port takes the new values at once. (There is one speed
+  for both directions, so <strong>receive speed</strong> is greyed out; the rest of that page is not switched on yet.) The
+  <strong>Answerback</strong> values are on the Main page.
+</p>
+
+<p>
+  <strong>Local echo</strong>, among the Options on the Display page, works with every kind of connection. With it on,
+  what you type or paste is shown on the screen as well as being sent, for a host that does not echo it back (a host that
+  does will show it twice, so turn its echo off). Return is shown as a new line only in New line mode, and a key's escape
+  sequence (an arrow key, say) is not shown, nor is pasted text that has an escape in it (it is sent all the same). A host can switch it with <code>ESC [ 12 l</code> and <code>ESC [ 12 h</code>.
+</p>
+
+<h3 id="raw">Raw</h3>
+<p>
+  A plain TCP connection to a <strong>Host</strong> and <strong>Port</strong>, with no protocol: what the host sends is shown,
+  and what you type is sent, byte for byte. There is no usual port, so the port must be filled in. Nothing is negotiated, so the
+  host is not told the terminal type or the window size. This is how the console of some virtual machines is reached.
+  As in PuTTY, a new Raw profile starts with <strong>Local echo</strong> on and <strong>New line mode</strong> on (Enter sends
+  CR LF), because a raw host often does no echo of its own; both are in <a href="#setup">Set-Up</a>, so turn local echo off
+  for a host that echoes what you type. The tab ends when the host closes the connection.
+</p>
+
+<h3 id="local">Local shell</h3>
+<p>
+  A local profile runs any program on a pseudo-terminal, and shows it in the tab.
+</p>
+<figure>
+  <img src="images/profile-local.png" alt="The Edit profile pop-up for a local profile: Program cmd.exe, Arguments /D, and an empty Start in.">
+  <figcaption>Editing a local profile.</figcaption>
+</figure>
+<table>
+  <tbody>
+    <tr><th>Program</th><td>The program to run. A new local profile starts with <code>cmd.exe</code> on Windows and <code>bash</code> on Linux and macOS. Empty means your default shell: <code>%COMSPEC%</code> (usually
+      <code>cmd.exe</code>) on Windows and <code>$SHELL</code> elsewhere. A full path may have spaces in it, such as
+      <code>C:\Program Files\Cygwin\bin\bash.exe</code>; no quotes are needed.</td></tr>
+    <tr><th>Arguments</th><td>Passed to the program when it starts. Quotes keep spaces inside one argument
+      (<code>-Command "Write-Host hi there"</code>), and backslashes are ordinary characters, so Windows paths are
+      written as they are.</td></tr>
+    <tr><th>Start in</th><td>The folder the program starts in. <code>~</code> means your home folder
+      (<code>~/src</code> works). Empty means wherever VT520 was started. A folder that does not exist is reported when
+      you connect. <em>Browse&hellip;</em> (Windows) chooses the folder in a folder browser.</td></tr>
+  </tbody>
+</table>
+
+<h4>Fancy prompts</h4>
+<p>
+  Prompt tools such as Oh My Posh, Starship and Clink work, now that ANSI colours are shown, so the starter profiles
+  start the shell as it is. They draw Nerd Font icons and Powerline shapes, so choose a TrueType Nerd Font in
+  <a href="#preferences">Preferences</a> if you want the icons to display. If a prompt is ever misplaced, or you want
+  the shell's own plain prompt, start the shell without them:
+</p>
+<table>
+  <thead><tr><th>Shell</th><th>Arguments</th><th>What it skips</th></tr></thead>
+  <tbody>
+    <tr><td>PowerShell (<code>pwsh</code>, <code>powershell</code>)</td><td><code>-NoProfile</code></td><td>Your profile script, which is where Oh My Posh and the like are started. <code>-NoLogo</code> also hides the start-up banner.</td></tr>
+    <tr><td><code>cmd.exe</code></td><td><code>/D</code></td><td>The AutoRun commands, which is how Clink (and so Oh My Posh in <code>cmd</code>) gets loaded.</td></tr>
+  </tbody>
+</table>
+<p>
+  A profile with no arguments gives your usual prompt.
+</p>
+
+<h3 id="wsl">WSL</h3>
+<p>
+  <strong>Windows only.</strong> A WSL profile starts a distribution of the Windows Subsystem for Linux directly with
+  <code>wsl.exe</code>, so no SSH server is needed in the distribution, and the distribution is started if it is not
+  already running. All of the details are optional:
+</p>
+<table>
+  <thead><tr><th>Field</th><th>Passed to wsl.exe as</th><th>Empty means</th></tr></thead>
+  <tbody>
+    <tr><td>Distribution</td><td><code>--distribution</code></td><td>The default distribution. It is marked <em>(default)</em> in the list and is selected until you choose another; choosing it again leaves the field empty, so the profile keeps following WSL's default.</td></tr>
+    <tr><td>User</td><td><code>--user</code></td><td>The distribution's default user.</td></tr>
+    <tr><td>Start in</td><td><code>--cd</code></td><td>The Linux home folder (<code>~</code>). A path starting with <code>/</code> is a Linux path; anything else must be a Windows path. <em>Browse&hellip;</em> (Windows) chooses a Windows folder.</td></tr>
+  </tbody>
+</table>
+<p>
+  The distribution list is read from WSL; <strong>Refresh</strong> reads it again, for distributions installed since.
+  A name that is not in the list is kept as typed, in case it is installed later. If WSL is not installed, install it
+  with <code>wsl --install</code>.
+</p>
+
+
+<h2 id="setup">VT520 Set-Up <a class="top" href="#">Top</a></h2>
+
+<p>
+  A real VT520 is configured through its Set-Up screens, and VT520 reproduces them. Every profile has its own Set-Up
+  values: open a profile with <strong>Edit</strong> and choose its <strong>VT520 settings</strong> button. It opens in a
+  pop-up over the window; close it with <strong>Close</strong>, <kbd>Enter</kbd> or <kbd>Escape</kbd>.
+</p>
+
+<figure>
+  <img src="images/setup.png" alt="The Set-Up pop-up on its Display page, with a row of menu tabs above it (Main, Session, Display, Terminal type, Keyboard, Serial comms and Printer) and the settings set out in columns: Screen size, Appearance, Cursor, Cursor coupling, Options and Power saving.">
+  <figcaption>The Set-Up pop-up has a tab for each of the terminal's menus (here the Display page, on the defaults for new profiles).</figcaption>
+</figure>
+
+<p>
+  The menus are <strong>Main</strong>, <strong>Session</strong>, <strong>Display</strong>,
+  <strong>Terminal type</strong>, <strong>Keyboard</strong>, <strong>Serial comms</strong>,
+  and <strong>Printer</strong>. Between them
+  they hold the things a VT520 owner could change: lines and columns per screen, cursor style, auto wrap, new-line
+  mode, screen saver, the keyboard language and behaviour (application cursor keys, auto repeat, bell and click
+  volumes), the terminal ID reported to the host, flow control, local echo, the answerback message and so on.
+</p>
+<ul>
+  <li>The <strong>display</strong> menu is set out in columns under small headings (Screen size, Appearance, Cursor,
+    Cursor coupling, Options, Power saving), with each prompt and its field in line, and the on/off choices that go with a prompt under
+    its field (<em>Blink</em> under <em>Cursor display</em>). In a window too narrow for three columns it uses two, and
+    then one. The <strong>session</strong> menu has its three prompts and fields lined up above one row of equal-width
+    buttons. The <strong>Main</strong>, <strong>Terminal type</strong>, <strong>Keyboard</strong>, <strong>Serial
+    comms</strong> and <strong>Printer</strong> menus are set out the same way, in columns with the prompts and fields in
+    line. The two <strong>keyboard language</strong> choices are greyed out: the keys follow your
+    computer's keyboard layout. The pop-up is just big enough for the fullest of the pages.</li>
+  <li>A VT520 has a Tabs menu for setting each tab stop. That is not here: the stops are every 8 columns, and a host can
+    set and clear them itself (<code>ESC H</code>, <code>ESC [ g</code>, and <code>ESC [ ? 5 W</code> for every 8).</li>
+  <li><strong>Controls the program does not act on yet are greyed out</strong>, with a tooltip that says why, and stay
+    visible. They keep the values they are given (and save and restore them), so they work as soon as the program
+    uses them. Fewer than a third of the Set-Up's controls do something today.</li>
+  <li><strong>Changes apply at once</strong> to the profile's open tabs, and are saved. There is no Save button. (Tabs
+    that have <a href="#live-settings">settings of their own</a> keep them.)</li>
+  <li><strong>Restore settings</strong> (on <em>main</em>) goes back to the values the page had when you opened
+    it. <strong>Restore factory defaults</strong> (on <em>main</em>) puts every value back to the VT520's factory
+    setting.</li>
+  <li>The buttons on <em>main</em> are in one row, above two columns: <strong>Set-Up language</strong> (greyed out: only
+    English is available), <strong>Banner message</strong> and, under its field, <strong>On-line</strong>; and the
+    <strong>Answerback message</strong> with <strong>Auto answerback</strong> and <strong>Answerback concealed</strong> under its field. <strong>Clear display</strong> and <strong>Reset this session</strong> act on the
+    screen, so they are available when a tab from the profile is open and showing (or, in the Set-Up of one
+    connection, for that connection).</li>
+  <li><strong>Clear communications</strong> is for a serial line, so it is at the bottom left of the <em>Serial comms</em>
+    page, and is greyed out until it does something.</li>
+</ul>
+<p>
+  Some of the original's items are not implemented yet, such as dialogs like Define key. These are shown but marked
+  <em>(not editable here yet)</em> or do nothing. The original's clock, calculator, character-set listing and screen
+  alignment test are left out.
+</p>
+<p>
+  The <strong>defaults for new profiles</strong> have their own Set-Up pop-up (the <strong>New profile settings</strong> button at the bottom of the list, then <strong>VT520 settings</strong>), which is where the factory-default
+  values that new profiles start from are kept. They are the VT520's factory settings with one difference: <strong>Auto wrap</strong> starts <em>on</em>
+  (as it does in PuTTY and xterm), because the terminfo entries a Linux host uses say the terminal wraps, and programs such as <code>vi</code> rely on it
+  to draw the <code>~</code> down the side of the screen. A real VT520 starts with it off, and <strong>Restore factory defaults</strong> still puts it back
+  off. This applies the first time the program runs; profiles and defaults you already have keep their own value, so for one of those, tick
+  <strong>Auto wrap</strong> under <em>Options</em> in its Set-Up if <code>vi</code> draws wrongly.
+</p>
+<p>
+  The defaults' Set-Up has an <strong>Apply to all profiles</strong> button, next to <strong>Close</strong>, to give the profiles that already exist
+  what you have set there. After asking you to confirm, it gives every existing profile each value that you have <em>changed</em> in the defaults from the VT520's factory
+  settings (such as <strong>Auto wrap</strong> on). A profile's other values are left as they are, so a serial profile keeps its own speed and parity unless you changed
+  those in the defaults. A value you have put back to its factory setting is not a change, so it is not applied: set it in the profiles yourself.
+</p>
+
+
+<h2 id="preferences">Preferences <a class="top" href="#">Top</a></h2>
+
+<p>
+  Preferences are the settings that belong to VT520 the program rather than to the VT520 terminal. They are in the
+  <strong>Edit</strong> pop-up of a profile, below what it connects to. Like Set-Up, each profile has its own, and the
+  defaults for new profiles have theirs too: use the <strong>New profile settings</strong> button at the bottom of the Profiles list
+  for those. Changes are saved at once, and <strong>Close</strong>, <kbd>Enter</kbd> or <kbd>Escape</kbd> closes the
+  pop-up. Hover the pointer over a setting for an explanation of it.
+</p>
+
+<figure>
+  <img src="images/preferences.png" alt="The New profile settings pop-up: window size, font height, screen size, screen colour, terminal type, scroll back lines, font, ANSI colors with open automatically beside it, and UTF-8, with the VT520 settings, Special keys, Apply to all profiles and Close buttons.">
+  <figcaption>The Preferences, as they appear in the Edit pop-up of a profile (shown here in the New profile settings pop-up, for the defaults for new profiles).</figcaption>
+</figure>
+
+<table>
+  <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Window size</td><td>Three choices for what happens when the window is resized. <strong>Adjust rows and columns</strong> (the default) keeps the font size and gives the terminal more or fewer rows and columns, as PuTTY does; the host is told the new size. <strong>Scale the font to fit the window</strong> keeps the screen at its rows and columns (the <strong>screen size</strong> below to start with) and grows or shrinks the font instead; the window is left as it is, so unless it happens to be the right shape there is a margin at the sides, or above and below, drawn a shade lighter than the screen (a shade darker in light mode) so that you can see nothing can be used there. <strong>Scale the font and resize the window</strong> sizes the window to hold the <strong>screen size</strong> you choose, in the <strong>font height</strong> you choose, whenever a tab opens, so there is no margin; if you then resize the window yourself the font scales to fit it, as in the second choice. When the host changes the size of the terminal (80 or 132 columns, say) the window follows, in the font it has at that moment, changing only the width or the height that changed, so going back to 80 columns does not change the window's height. It is sized again, to the font height you chose, when that or the zoom changes. Each tab remembers the window size it had, a size you dragged it to included, and showing the tab again puts the window back to that size, so tabs with different font heights or sizes each get the window and font of their own (tabs that are alike leave the window where it is). A maximised window is left alone, and if the screen has no room for the size you ask, the font is made smaller until it has.</td></tr>
+    <tr><td>Font height</td><td>The size of the font when it is not scaled to fit the window: always with <em>Adjust rows and columns</em>, and when a tab opens with <em>Scale the font and resize the window</em> (the row is greyed out with <em>Scale the font to fit the window</em>). From a list, 16 by default, or, if you have put a BDF font in place, its magnification (<strong>Font magnification</strong>), from 1 to 6. These sizes are for a display at 100% scaling and are multiplied by the Windows display scaling, so a height of 16 is 32 pixels tall on a display set to 200%.</td></tr>
+    <tr><td>Screen size</td><td>The <strong>rows</strong> and <strong>columns</strong> a new tab starts with, for the two choices that keep the terminal's rows and columns (greyed out with <em>Adjust rows and columns</em>, where the window decides): 24 rows by 80 columns by default, from 4 to 200 rows and from 20 to 256 columns. With <em>Scale the font and resize the window</em> the window is sized to hold it; with <em>Scale the font to fit the window</em> the font is scaled to fit it in the window you have. The host is told this size when it connects, and it takes the place of the Set-Up's 80 or 132 columns and lines per screen for a new tab. Tabs that are already open keep the size they have.</td></tr>
+    <tr><td>Screen colour</td><td><strong>White</strong>, <strong>Green</strong> or <strong>Amber</strong>. This is the colour of text that does not ask for another one.</td></tr>
+    <tr><td>Show ANSI colors</td><td>On by default. Shows the colours a host asks for: the 16 standard colours, the 256-colour palette and true colour, including coloured backgrounds. As in most terminals, bold text in one of the standard colours 0 to 7 is drawn in its bright form. The real VT520 is monochrome, so turn this off for the strict look; every cell then uses only the screen colour. In light mode, text colours are darker so they can be read on the pale screen.</td></tr>
+    <tr><td>Terminal type reported to host</td><td><strong>VT520</strong> by default (sent as <code>vt520</code>). The name a host looks up in its terminal database to learn what this terminal can do: sent as <code>TERM</code> (for a local shell), in the SSH request, and over Telnet. Choose one from the list, or <strong>Other...</strong> to type a name. A host sends colour only if its database says this name has it, and <code>vt520</code> does not, so for coloured output choose <strong>VT525</strong> (8 colours, sent as <code>vt525</code>) or <strong>xterm-256color</strong> (256 colours, and true colour from programs that support it). <code>xterm-256color</code> also promises features of xterm that this terminal lacks, such as the alternate screen, so VT525 is the safer choice. This is not the Set-Up's <em>Terminal ID to host</em>, which is what the terminal answers when the host asks what it is. A change applies from the next connection; over Telnet the host is also told straight away, though many hosts only read it at login.</td></tr>
+    <tr><td>Scroll back lines kept</td><td>How many lines of earlier output to keep so you can scroll back through them. 10,000 by default; the most is 100,000, and 0 turns scroll-back off. See <a href="#scrollback">Scrolling back</a>.</td></tr>
+    <tr><td>Font to use</td><td>Draw the screen with a monospace font of your choice, such as a Nerd Font for shell prompts, instead of the built-in VT520 font. On Windows, choose from the list: <strong>Built-in font</strong> comes first (and is the default; choose it to go back), followed by the fixed-width fonts installed on the computer and the ones that came with the program (the Windows installer's <strong>Fonts</strong> option, on by default, puts them in a <code>fonts</code> folder in the install folder). Only fonts that are fixed-width and have the box-drawing characters are listed, since others would not look right in a terminal. To use a font that is not in the list, install it in Windows first (open the font file and choose Install), then reopen the list. Elsewhere the list is greyed out for now, and the built-in font is used. A BDF bitmap font can also be used: put it at <code>font.bdf</code> in <a href="#files">the settings folder</a>.</td></tr>
+    <tr><td>Open automatically</td><td>Off by default. Opens a connection from the profile when the program starts, in a tab of its own. For a serial profile the program first checks that the port exists, and says so if it does not. Set in the defaults, it is what new profiles start with. It is not used when the program is started for one profile (with <code>--profile</code>, or from the Jump List).</td></tr>
+    <tr><td>Opening a connected profile</td><td>What opening the profile does when it is already connected, whether from the Profiles list, the system tray menu or the Jump List: <strong>Opens a new connection</strong> (the default) in a new tab, or <strong>Switches to the existing connection</strong>, which shows the tab that is open. Set in the defaults, it is what new profiles start with. A Serial or Raw profile cannot be connected twice, so it always switches, and has no such option.</td></tr>
+    <tr><td>Decode host text as UTF-8</td><td>On by default, so accents and symbols from current hosts display correctly. Bytes that are not valid UTF-8 are still shown as VT520 8-bit text, so older hosts keep working. Turn it off for a host that uses accented characters in the old 8-bit way and where you type them: with it on, typed accents are sent as UTF-8.</td></tr>
+    <tr><td>Special keys</td><td>Opens a pop-up where you choose which keys VT520 takes for itself in this profile's terminal (paste and scroll back), so that every other key goes to the host. See <a href="#special-keys">Special keys</a> below.</td></tr>
+  </tbody>
+</table>
+
+<h3 id="special-keys">Special keys</h3>
+<p>
+  A few operations belong to VT520 itself rather than to the host. Some programs need those same keys
+  (<kbd>Ctrl</kbd>+<kbd>V</kbd> is "quote the next character" in some editors, and <kbd>Ctrl</kbd>+<kbd>Page Up</kbd> means
+  something in others), so each can be given a different key sequence or switched off. There are two lists:
+</p>
+<ul>
+  <li><strong>What happens inside a terminal</strong> (paste and scroll back) is set for each profile. Press the
+    <strong>Special keys</strong> button in the Edit profile pop-up (or in the defaults for new profiles). Like the other
+    Preferences, each profile has its own, and a new profile starts with a copy of the defaults. In the defaults' pop-up
+    (<em>Terminal Special Keys (Default)</em>), <strong>Apply to all profiles</strong> gives them to every existing profile,
+    after asking you to confirm.</li>
+  <li><strong>What happens to the program itself</strong> (changing tabs and zooming) is the same for every profile. It is under
+    <strong>Special keys</strong> in the <strong>VT520 Program Options</strong> (the cog button).</li>
+</ul>
+<table>
+  <thead><tr><th>Operation</th><th>Set in</th><th>Starts as</th></tr></thead>
+  <tbody>
+    <tr><td>Paste clipboard</td><td>The profile</td><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td></tr>
+    <tr><td>Paste clipboard (second key)</td><td>The profile</td><td><kbd>Shift</kbd>+<kbd>Insert</kbd></td></tr>
+    <tr><td>Scroll back a page, forward a page</td><td>The profile</td><td><kbd>Shift</kbd>+<kbd>Page Up</kbd>, <kbd>Shift</kbd>+<kbd>Page Down</kbd></td></tr>
+    <tr><td>Switch to previous tab, next tab</td><td>Program options</td><td><kbd>Ctrl</kbd>+<kbd>Page Up</kbd>, <kbd>Ctrl</kbd>+<kbd>Page Down</kbd></td></tr>
+    <tr><td>Zoom in, zoom out, default zoom</td><td>Program options</td><td><kbd>Ctrl</kbd>+<kbd>=</kbd> (or <kbd>Ctrl</kbd>+<kbd>+</kbd>), <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>The box</strong> beside each operation switches it on or off. VT520 only takes a key sequence while its box is
+    ticked and it has a key; otherwise the keys go to the host like any others. A key sequence you have switched off is
+    remembered, so you can switch it back on.</li>
+  <li><strong>To change a key sequence</strong>, click its button and then press the keys you want. <kbd>Escape</kbd> leaves it as it
+    was, <kbd>Backspace</kbd> (or the <strong>Clear</strong> button) takes the key sequence away, and the reset button puts all of them back.</li>
+  <li><strong>No two operations can have the same key sequence</strong>, even if one of them is switched off, and even if one is in a
+    profile and the other in the program options. VT520 says <em>Key already used</em>, and hovering over it says which operation has it.
+    A key that types (a letter, a digit, <kbd>Enter</kbd> and so on) needs <kbd>Ctrl</kbd> or <kbd>Alt</kbd> with it, and
+    <kbd>Ctrl</kbd>+<kbd>Alt</kbd> (which is <kbd>AltGr</kbd> on many keyboards), <kbd>Alt</kbd>+<kbd>F3</kbd> to <kbd>Alt</kbd>+<kbd>F10</kbd>,
+    <kbd>Ctrl</kbd>+<kbd>Insert</kbd> and <kbd>Shift</kbd>+<kbd>Delete</kbd> are not available, because the terminal uses them
+    (<em>Invalid key</em>).</li>
+  <li><strong>Right click pastes</strong> is a box at the foot of a profile's Special keys. Turn it off for a host whose programs use the right mouse button.</li>
+</ul>
+<p>
+  <kbd>Ctrl</kbd>+<kbd>C</kbd> and <kbd>Ctrl</kbd>+<kbd>X</kbd> are not in the lists: they are always sent to the host (as interrupt
+  and as the cancel character). There is no cut in a terminal, and copying is done by selecting text.
+</p>
+
+
+<h2 id="using">Using the terminal <a class="top" href="#">Top</a></h2>
+
+<h3 id="tabs">Tabs</h3>
+<ul>
+  <li>Click a tab to show it. <kbd>Ctrl</kbd>+<kbd>Page Up</kbd> and <kbd>Ctrl</kbd>+<kbd>Page Down</kbd> switch to the
+    previous and next tab (they can be changed in the <a href="#special-keys">special keys</a> of the Program Options).</li>
+  <li>Closing a tab that has a live SSH, Telnet or Raw connection asks first, as does quitting the app while connections
+    are open.</li>
+  <li>Each tab is an independent terminal, with its own screen, pages and state. A profile's Set-Up and Preferences
+    changes follow its open tabs, except those that have <a href="#live-settings">settings of their own</a>.</li>
+</ul>
+
+<h3 id="live-settings">Changing a connection's settings</h3>
+<p>
+  To try something on a connection that is open (another colour scheme, a bigger font, a Set-Up value) without
+  changing the profile, click the <strong>cog</strong> in its tab. It opens <strong>Settings for this connection</strong>,
+  which is the same as the Edit profile pop-up, with the <a href="#preferences">Preferences</a>, a
+  <strong>VT520 settings</strong> button for its <a href="#setup">Set-Up</a> and a <strong>Special keys</strong> button
+  for its <a href="#special-keys">special keys</a>, but only for that connection. The VT520's Set-Up key opens its
+  Set-Up in the same way.
+</p>
+<ul>
+  <li>Changes <strong>take effect on the tab at once</strong>. Nothing is saved, and other tabs open from the same profile
+    are not touched.</li>
+  <li>When you close the pop-up, if you changed anything, VT520 asks <strong>Save to profile?</strong> <strong>Yes</strong>
+    saves the changes to the profile, so that new connections get them and its other tabs follow; <strong>No</strong>
+    keeps them on this connection only, until its tab is closed. <kbd>Enter</kbd> answers Yes and <kbd>Escape</kbd>
+    answers No. There is no question when nothing changed, or when what is left is the same as the profile.</li>
+  <li>A connection with settings of its own has a <strong>highlighted cog</strong>. It no longer follows changes made to
+    its profile (on the Profiles tab, say), or they would overwrite its own; it follows again if it is made the same
+    as its profile.</li>
+  <li>The profile's <strong>name, host, port, user and login</strong> are not here: they cannot change a connection that is
+    already open, only the next one. Change them on the Profiles tab. A connection whose profile has been deleted
+    can still be changed, and there is then no question.</li>
+</ul>
+
+<h3 id="scrollback">Scrolling back</h3>
+<p>
+  Lines that scroll off the top of the screen are kept, up to the number set in <a href="#preferences">Preferences</a>
+  (10,000 by default), and the oldest are dropped first.
+</p>
+<ul>
+  <li><strong>Turn the mouse wheel</strong> over the screen to look back at earlier output, and forward again. The bar
+    down the right-hand side shows where you are; click it or drag its thumb to move further.</li>
+  <li><kbd>Shift</kbd>+<kbd>Page Up</kbd> and <kbd>Shift</kbd>+<kbd>Page Down</kbd> move a page at a time (these can be changed in the profile's <a href="#special-keys">special keys</a>).</li>
+  <li>While you are looking back, new output carries on arriving below without moving what you are reading. Press any
+    key (or paste) and the view jumps back to the bottom, where the cursor is.</li>
+  <li>You can select and copy text from the scroll-back just as on the screen. Selecting does not move the cursor or
+    send anything to the host. Dragging a selection above or below the screen scrolls it.</li>
+  <li>Only whole-screen scrolling is kept: a full-screen program that scrolls just part of the screen does not fill
+    the scroll-back. When a connection ends and you reconnect, what was on the screen moves into the scroll-back.</li>
+</ul>
+
+<h3 id="clipboard">Copy and paste</h3>
+<ul>
+  <li><strong>Select text</strong> with the mouse to copy it to the clipboard.</li>
+  <li><strong>Right-click</strong> pastes. <kbd>Ctrl</kbd>+<kbd>V</kbd> and <kbd>Shift</kbd>+<kbd>Insert</kbd> paste too. All three can be
+    changed or switched off in the profile's <a href="#special-keys">special keys</a>, for programs that want those keys themselves.</li>
+  <li><kbd>Ctrl</kbd>+<kbd>C</kbd> is not copy: it is sent to the host as the interrupt character, as on any terminal.</li>
+</ul>
+
+<h3 id="ended">When a connection ends</h3>
+<p>
+  When the host drops the connection, or the shell exits, the tab closes by itself. This is the <em>Close tabs after
+  exit</em> setting in the <strong>VT520 Program Options</strong> (the cog button), which is on by default and applies to
+  every profile, and to shells and serial ports ending too. Turn it off and the tab stays open instead, shows
+  <em>(closed)</em> in its title, and offers: <kbd>Enter</kbd> to <strong>reconnect</strong> (asking for a password
+  again if the host wants one) or <kbd>Escape</kbd> to <strong>close</strong> the tab.
+</p>
+
+<h3 id="keyboard">The keyboard</h3>
+<p>
+  A VT520 keyboard has keys a PC keyboard does not, so some PC keys stand in for them. Typed characters, including
+  Shift, AltGr and dead keys, are whatever your operating system produces. The rest:
+</p>
+<table>
+  <thead><tr><th>PC key</th><th>VT520 key</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>Home</kbd></td><td>Find</td></tr>
+    <tr><td><kbd>Insert</kbd></td><td>Insert Here</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>Remove</td></tr>
+    <tr><td><kbd>End</kbd></td><td>Select</td></tr>
+    <tr><td><kbd>Page Up</kbd>, <kbd>Page Down</kbd></td><td>Prev Screen, Next Screen</td></tr>
+    <tr><td><kbd>Escape</kbd></td><td>DO (F16). The PC keyboard has no DO key. To send an actual ESC character, press <kbd>Ctrl</kbd>+<kbd>[</kbd>.</td></tr>
+    <tr><td><kbd>Alt</kbd>+<kbd>F3</kbd> to <kbd>Alt</kbd>+<kbd>F10</kbd></td><td>F13 to F20. (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F1</kbd> to <kbd>F10</kbd> give F11 to F20.)</td></tr>
+    <tr><td><kbd>Num Lock</kbd>, <kbd>/</kbd>, <kbd>*</kbd>, <kbd>-</kbd> on the numeric keypad</td><td>PF1, PF2, PF3, PF4 to begin with, in either keyboard style and whatever the host's keypad mode (Windows, Linux and macOS; on macOS the Clear key is PF1). Change them in the profile's Special keys; a key that is not bound to a PF key is an ordinary keypad key (the characters, or Num Lock).</td></tr>
+    <tr><td>The other keys of the numeric keypad: <kbd>0</kbd> to <kbd>9</kbd>, <kbd>.</kbd>, <kbd>+</kbd> and <kbd>Enter</kbd></td><td>The VT520's keypad keys. They send the digits and a carriage return normally, and the application keypad sequences once the host turns on application keypad mode, as editors such as EDT do. The keypad's <kbd>Enter</kbd> is then a different key from the main <kbd>Enter</kbd> (RETURN).</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>Page Up</kbd>, <kbd>Shift</kbd>+<kbd>Page Down</kbd></td><td>Not sent to the host: they scroll back through the output (see <a href="#scrollback">Scrolling back</a>).</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Insert</kbd>, <kbd>Shift</kbd>+<kbd>Delete</kbd></td><td>Insert Here and Remove with the modifier (not copy and cut).</td></tr>
+    <tr><td><kbd>Alt</kbd> with a letter, digit or punctuation key</td><td>The Meta key: the host gets <kbd>Escape</kbd> and then the character, so <kbd>Alt</kbd>+<kbd>B</kbd> is what Emacs and readline call Meta-B. (<kbd>AltGr</kbd> is not affected: it types characters as before.)</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Page Up</kbd>, <kbd>Ctrl</kbd>+<kbd>Page Down</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>Shift</kbd>+<kbd>Insert</kbd>, <kbd>Ctrl</kbd>+<kbd>=</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>Taken by VT520 (paste, change tab, zoom) unless you change or switch them off in the <a href="#special-keys">special keys</a> (the profile's, or the Program Options' for tabs and zoom). Switched off, they go to the host: <kbd>Ctrl</kbd>+<kbd>V</kbd> as the character 22, and <kbd>Ctrl</kbd>+<kbd>Page Up</kbd> as the escape sequence a PC terminal sends for it.</td></tr>
+  </tbody>
+</table>
+<p>
+  <strong>Windows note.</strong> While a connected terminal has the keyboard, VT520 keeps Num Lock on (so the keypad
+  is numeric) and, while the host has application keypad mode on, Num Lock itself is PF1 and does not toggle; otherwise it toggles as usual and <kbd>Alt</kbd>+<kbd>F4</kbd> is F14 rather than closing the
+  window. Use the window's close button instead. Everywhere else in the app, including the Profiles list and dialogs,
+  these keys behave as normal, and Num Lock is put back as it was.
+</p>
+<p>
+  More detail on the keyboard and its limits is in the project's
+  <a href="keyboard.html">keyboard notes</a>.
+</p>
+
+
+<h2 id="files">Where settings are kept <a class="top" href="#">Top</a></h2>
+
+<p>
+  Everything is kept as JSON files in the settings folder: <code>%APPDATA%\SteveIves\vt520</code> on Windows,
+  and <code>~/.config/SteveIves/vt520</code> on Linux and macOS. They are created the first time VT520 runs, with every
+  value written out, so they are easy to edit by hand when the app is closed.
+</p>
+<table>
+  <thead><tr><th>File</th><th>Holds</th></tr></thead>
+  <tbody>
+    <tr><td><code>profiles.json</code></td><td>The saved profiles, each with the Set-Up values that differ from the factory settings and its Preferences. Passwords are not in it; they are in the system credential store.</td></tr>
+    <tr><td><code>default-settings.json</code></td><td>The Set-Up that new profiles start from.</td></tr>
+    <tr><td><code>default-preferences.json</code></td><td>The Preferences that new profiles start from.</td></tr>
+    <tr><td><code>state.json</code></td><td>Where the window was, its size, whether it was maximised, the theme, the zoom, the profile used last, and the Program options (launching all connections in a single window, showing the profile list on startup, closing a tab when the host ends the connection, asking for SSH passwords in the terminal, offering to save SSH passwords, checking for updates, and the special keys that change tabs and zoom). Also when the crash log was last shown to you.</td></tr>
+    <tr><td><code>update.json</code></td><td>What the daily update check found (the newest release, when it last looked) and the version you chose to skip. Shared by all windows. Safe to delete. <code>update.lock</code> exists only while a check is being made, and <code>update-result.txt</code> only until VT520 has told you that an update did not install.</td></tr>
+    <tr><td><code>instance.json</code></td><td>Written while VT520 is running, so that a second launch can find it (see <em>Single window mode</em>). Safe to delete.</td></tr>
+    <tr><td><code>vt520-trace-<em>user name</em>-<em>profile name</em>.log</code></td><td>Not in this folder but in the system's temporary folder (<code>%TEMP%</code> on Windows): host traffic, one file for each profile and user (that folder is shared on Linux and macOS), only after you press <em>Log host traffic</em> in the Program Options, until VT520 exits. Each holds the profile's most recent connection and is replaced by the next one. See <a href="#help">Troubleshooting</a>.</td></tr>
+    <tr><td><code>crash.log</code></td><td>Only if VT520 has crashed: what went wrong (an error message, where in the program, and a trace of how it got there), with the time. It is added to each time, and set aside as <code>crash.log.old</code> when it gets long. It contains no host traffic. The next time VT520 starts it offers to show you the log (newest entry first), with buttons to copy it and to delete it; it asks again only when something new has been added.</td></tr>
+    <tr><td><code>font.bdf</code></td><td>Optional: a BDF bitmap font to use instead of the built-in one.</td></tr>
+  </tbody>
+</table>
+<p>
+  To move your profiles to another computer, copy <code>profiles.json</code> (and the two <code>default-…</code> files).
+  Saved SSH passwords stay behind in the credential store, so those profiles will ask again.
+</p>
+
+
+<h2 id="limits">What is not included <a class="top" href="#">Top</a></h2>
+
+<ul>
+  <li><strong>Only VT mode.</strong> The ASCII emulations (WYSE, TVI, ADDS, SCO) and the VT525's own colour features (its colour
+    tables and Set-Up colour menu) are out of scope. Without ANSI colours the screen is white, green or amber on black, as on a real VT520; with them, hosts can use the standard colours, the 256-colour palette and true colour.</li>
+  <li><strong>Not done yet:</strong> multiple sessions on one connection, XON/XOFF flow control, the remaining 94-character
+    DEC character sets, and a few Set-Up dialogs.</li>
+  <li><strong>Linux and macOS</strong> are not currently supported (support for both is planned for the future), as described under <a href="#download">Download</a>.</li>
+</ul>
+
+
+<h2 id="help">Troubleshooting and getting help <a class="top" href="#">Top</a></h2>
+
+<h3>Common problems</h3>
+<table>
+  <thead><tr><th>Problem</th><th>What to try</th></tr></thead>
+  <tbody>
+    <tr><td>Windows warns about the installer</td><td>This is expected: the packages are not signed. See <a href="#unsigned">Warnings about unsigned packages</a>.</td></tr>
+    <tr><td>A connection fails with <em>No such host is known</em> or <em>connection refused</em></td><td>Check the profile's Host and Port. The reason is shown in red in the New connection dialog.</td></tr>
+    <tr><td>SSH keeps asking for a password</td><td>Keys in <code>~/.ssh</code> and the ssh-agent are tried first. Check that your key is loaded and that the host has its public half. You can also save the password in the profile.</td></tr>
+    <tr><td>A shell prompt is misplaced or has extra blank space</td><td>Start the shell without the prompt tool; see <a href="#local">Fancy prompts</a>.</td></tr>
+    <tr><td>Accents look wrong, or typed accents arrive wrongly</td><td>Switch <em>Decode host text as UTF-8</em> in <a href="#preferences">Preferences</a>.</td></tr>
+    <tr><td>The WSL type is greyed out</td><td>It only works on Windows with WSL and at least one distribution installed: <code>wsl --install</code>.</td></tr>
+    <tr><td>A serial port is not listed, or cannot be opened</td><td>Another program may have it open, or you may not have permission (on Linux, being in the <code>dialout</code> group is usually needed). Type its name into the Port box if it is not detected.</td></tr>
+    <tr><td>Alt+F4 does not close the window</td><td>In a connected terminal on Windows it is F14. Use the window's close button; see <a href="#keyboard">The keyboard</a>.</td></tr>
+    <tr><td>Typing feels slow, or the window is sluggish</td><td>The <a href="#about">About</a> view says what draws the window. On a machine with no graphics hardware (a virtual machine, say) the window is drawn by the CPU, redrawing and updating only what changed, which is what a program such as PuTTY does; the About view then says <em>the software renderer</em>. <code>VT520_RENDERER</code> set to <code>software</code> or <code>gpu</code> chooses one instead of the automatic choice. A CPU graphics adapter such as <em>Microsoft Basic Render Driver</em> is slow for a GPU renderer, because every frame is drawn in full. Frames are not held back for the screen's refresh by default; if that causes trouble, set the environment variable <code>VT520_VSYNC=1</code> to wait for it. <code>VT520_ADAPTER</code> set to part of an adapter's name (<code>nvidia</code>, say) draws with that adapter instead of the one the system prefers. To see where the time goes, turn on <em>Log host traffic</em> in Preferences and type: the lines marked <code>frame:</code> in <code>trace.log</code> give the time between frames and what the last one cost to draw, next to the keys sent (<code>&gt;</code>) and the echoes received (<code>&lt;</code>).</td></tr>
+    <tr><td>VT520 closes suddenly</td><td>The next time it starts, VT520 says so and offers to show what it recorded, which you can copy into a bug report. It is kept as <code>crash.log</code> in <a href="#files">the settings folder</a>. If it records nothing, Windows may still have noted the crash: in Event Viewer, under Windows Logs, Application, look for an <em>Application Error</em> entry for <code>vt520.exe</code>.</td></tr>
+    <tr><td>A host misbehaves</td><td>Press <strong>Log host traffic</strong> in the <strong>VT520 Program Options</strong> (the cog button, then the button next to <strong>Close</strong>) and confirm. From then until you exit VT520, every new connection is logged, so connect again from the profile and reproduce the problem. Everything sent and received is written to <code>vt520-trace-<em>user name</em>-<em>profile name</em>.log</code> in the system's temporary folder (<code>%TEMP%</code> on Windows); a profile that has a log shows <em>(Log exists)</em> after its name in the list; right-click it and choose <strong>Edit host traffic log</strong> to open it, or <strong>Delete host traffic log</strong> to remove it (after asking). Each connection replaces the profile's previous log, and a connection made without logging deletes that profile's old log. The same button then reads <strong>Disable logging</strong> and stops it (connections already open stop writing, and the logs stay until you delete them). Logging is never on from one run of VT520 to the next: it has to be asked for again each time. Attach the log to a bug report after checking it for anything private. What you type is in it, except that what you type right after a prompt such as <em>Password:</em> is shown as asterisks. That is a guess made from the prompt on the screen, so it can miss one.</td></tr>
+  </tbody>
+</table>
+
+<h3 id="about">About, and reporting problems</h3>
+<p>
+  The <strong>(i)</strong> button at the right end of the tab strip opens the <strong>About</strong> view, with the
+  version number, a short description, the licence text, and links to this guide and the repository (first column) and to request a
+  feature and report a problem (second column). Close it with its <strong>Close</strong> button, <kbd>Enter</kbd> or
+  <kbd>Escape</kbd>. The <strong>Check for updates</strong> button at the bottom left looks for a newer version straight away; see
+  <a href="#updating">Updating</a>.
+</p>
+
+<figure>
+  <img src="images/about.png" alt="The About view: the VT520 name and version, a description, links to Documentation, GitHub Repository, Request a feature and Report a problem, the licence text, and Check for updates and Close buttons.">
+  <figcaption>The About view. (The version number shown is that of the build the picture was taken from.)</figcaption>
+</figure>
+
+<p>
+  Please report problems and ideas on GitHub; each link opens a new issue with the right form:
+</p>
+<ul>
+  <li><a href="https://github.com/SteveIves/VT520/issues/new?template=bug_report.yml">Report a problem</a></li>
+  <li><a href="https://github.com/SteveIves/VT520/issues/new?template=feature_request.yml">Request a feature</a></li>
+  <li><a href="https://github.com/SteveIves/VT520">The project on GitHub</a>, including the
+    <a href="https://github.com/SteveIves/VT520/tree/master/docs">design notes</a> and the source.</li>
+</ul>
+
+<footer>
+  <p>
+    &copy; 2026 Steve Ives. VT520 Emulator is released under the
+    <a href="license.html">BSD 2-Clause License</a>.
+    VT520 collects no information about you: see the
+    <a href="privacy.html">privacy policy</a>.
+  </p>
+</footer>
+
+</main>
+</body>
+</html>
