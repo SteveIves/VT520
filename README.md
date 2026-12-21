@@ -48,10 +48,10 @@ You can switch this off with **Check for updates** in the Program options. See
 
 ## Platform status
 
-Windows is the main platform; macOS and Linux are new. The macOS version has been tried on one Apple silicon Mac
-(typing, saved passwords, local shells and SSH), but serial lines have not been tried there. The Linux packages are
-installed and started in clean Ubuntu and Rocky Linux containers when they are built, but have not been widely tried on
-a desktop. Expect some rough edges, and please report them.
+Windows is the main platform; macOS and Linux are new. SSH has been tried from both macOS and Linux to several kinds of
+host. On macOS (one Apple silicon Mac), typing, saved passwords and local shells also work, but serial lines have not been
+tried. The Linux packages are installed and started in clean Ubuntu and Rocky Linux containers when they are built.
+Expect some rough edges, and please report them.
 
 ## Unsigned packages
 
